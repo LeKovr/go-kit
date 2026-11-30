@@ -2,6 +2,10 @@
 
 GO          ?= go
 
+SOURCE_DIRS ?= ./...
+
+GOLANGCI_IMAGE ?= registry.gitflic.ru/project/dcape/gocilint/gocilint:v2.15.0
+
 # Install: go install go.gitflic.ru/vinteo/pkg-changelog@latest
 PKG_CHANGELOG ?= pkg-changelog
 
@@ -17,7 +21,14 @@ all: help
 ## run `golint` and `golangci-lint`
 lint:
 	@golint ./...
-	@golangci-lint run ./...
+	@docker run --rm -v .:/src -w /src $(GOLANGCI_IMAGE) golangci-lint run --color always $(SOURCE_DIRS)
+
+UID := $(shell id -u)
+GID := $(shell id -g)
+
+## Run golangci-lint with fix
+ci-lint-fix:
+	@docker run --rm -v .:/src -w /src -v $$HOME/.cache/go-build:/.cache --user $(UID):$(GID) $(GOLANGCI_IMAGE) golangci-lint run --fix $(SOURCE_DIRS)
 
 ## run `go vet`
 vet:
