@@ -11,15 +11,15 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"sync"
 	"time"
 )
 
 // TLSConfig holds TLS config options.
 type TLSConfig struct {
-	CertFile           string `long:"cert" description:"CertFile for serving HTTPS instead HTTP" env:"CERT"`
-	KeyFile            string `long:"key"  description:"KeyFile for serving HTTPS instead HTTP" env:"KEY"`
-	NoCheckCertificate bool   `long:"no-check" description:"disable tls certificate validation"`
+	CertFile string `long:"cert" description:"CertFile for serving HTTPS instead HTTP" env:"CERT"`
+	KeyFile  string `long:"key"  description:"KeyFile for serving HTTPS instead HTTP" env:"KEY"`
 }
 
 // VersionResponseConfig holds settings for HTTP version response.
@@ -53,6 +53,7 @@ type Config struct {
 type Service struct {
 	config          Config
 	listener        net.Listener
+	tlsConfig       *tls.Config
 	mux             *http.ServeMux
 	handlers        []Handler
 	accessLogWriter io.Writer
@@ -82,6 +83,17 @@ func New(cfg Config) *Service {
 // WithListener supplies a listener owned by the first Run or Shutdown call.
 func (srv *Service) WithListener(listener net.Listener) *Service {
 	srv.listener = listener
+	return srv
+}
+
+// WithTLSConfig enables HTTPS with a clone of cfg. ServeTLS loads any configured certificate files.
+// A nil cfg restores the TLS settings from Config.
+func (srv *Service) WithTLSConfig(cfg *tls.Config) *Service {
+	srv.tlsConfig = cfg.Clone()
+	if cfg != nil {
+		// Config.Clone shares NextProtos, which net/http may append to.
+		srv.tlsConfig.NextProtos = slices.Clone(cfg.NextProtos)
+	}
 	return srv
 }
 
@@ -167,15 +179,13 @@ func (srv *Service) Run(ctx context.Context) (err error) {
 	requestCtx, cancelRequests := context.WithCancel(context.WithoutCancel(ctx))
 	hs := &http.Server{
 		Handler:           handler,
+		TLSConfig:         srv.tlsConfig,
 		BaseContext:       func(net.Listener) context.Context { return requestCtx },
 		ReadTimeout:       srv.config.ReadTimeout,
 		WriteTimeout:      srv.config.WriteTimeout,
 		ReadHeaderTimeout: srv.config.ReadHeaderTimeout,
 		IdleTimeout:       srv.config.IdleTimeout,
 		MaxHeaderBytes:    srv.config.MaxHeaderBytes,
-	}
-	if srv.config.TLS.NoCheckCertificate {
-		hs.TLSConfig = &tls.Config{InsecureSkipVerify: true}
 	}
 	closeServer := sync.OnceValue(func() error {
 		cancelRequests()
@@ -206,8 +216,9 @@ func (srv *Service) Run(ctx context.Context) (err error) {
 	})
 	defer stop()
 
-	if srv.config.TLS.CertFile != "" {
-		err = hs.ServeTLS(listener, srv.config.TLS.CertFile, srv.config.TLS.KeyFile)
+	files := srv.config.TLS
+	if srv.tlsConfig != nil || files.CertFile != "" {
+		err = hs.ServeTLS(listener, files.CertFile, files.KeyFile)
 	} else {
 		err = hs.Serve(listener)
 	}

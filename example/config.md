@@ -39,7 +39,6 @@
 |------|-----|------|---------|-------------|
 | http.tls.cert        | HTTP_TLS_CERT        | string |  | CertFile for serving HTTPS instead HTTP |
 | http.tls.key         | HTTP_TLS_KEY         | string |  | KeyFile for serving HTTPS instead HTTP |
-| http.tls.no-check    | -                    | bool | `false` | disable tls certificate validation |
 
 ### Version response Options {#http.vr}
 

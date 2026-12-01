@@ -32,6 +32,12 @@ Defaults применяет `config.Open`. `Run` допускает один з�
 затем принудительно закрывает соединения.
 Обработчик, игнорирующий отмену контекста, может продолжить работу после возврата `Run`.
 
+Для HTTPS или mTLS с готовым `*tls.Config` используйте
+`httpserver.New(cfg.HTTP).WithTLSConfig(tlsCfg)`. Сервер сам откроет порт.
+Если заданы `cert` и `key`, стандартный `http.Server.ServeTLS` загружает пару из файлов.
+Так можно оставить сертификат в файле, а проверку клиентов для mTLS задать в `tlsCfg`.
+Без путей к файлам сертификат предоставляет сам `tlsCfg`.
+
 Использование пакета добавляет в сервис следующие опции:
 
 ```
@@ -51,7 +57,6 @@ HTTP Options:
 HTTPS Options:
       --http.tls.cert=            CertFile for serving HTTPS instead HTTP [$HTTP_TLS_CERT]
       --http.tls.key=             KeyFile for serving HTTPS instead HTTP [$HTTP_TLS_KEY]
-      --http.tls.no-check         disable tls certificate validation
 
 Version response Options:
       --http.vr.prefix=           URL for version response (default: /js/version.js)
