@@ -11,7 +11,7 @@ import (
 // Config holds PostgreSQL settings for go-kit/config. Nil pool settings preserve pgx defaults and DSN values.
 type Config struct {
 	DSN                   string         `description:"PostgreSQL connection string. Explicit parameters override PG* environment variables such as PGHOST, PGDATABASE and PGUSER; omitted parameters use pgx defaults when unset in the environment." env:"DSN" long:"dsn" json:"-"`
-	StartupTimeout        time.Duration  `description:"Timeout for opening and checking the pool" env:"STARTUP_TIMEOUT" long:"startup_timeout" default:"5s"`
+	StartupTimeout        time.Duration  `description:"Timeout for opening and checking the pool" env:"STARTUP_TIMEOUT" long:"startup_timeout" default:"10s"`
 	MaxConns              *int32         `description:"Maximum connections per pool. If unset, uses pool_max_conns from DSN or the pgx default of max(4, runtime.NumCPU())." env:"MAX_CONNS" long:"max_conns"`
 	MinConns              *int32         `description:"Minimum number of connections in the pool. If unset, uses pool_min_conns from DSN or the pgx default of 0." env:"MIN_CONNS" long:"min_conns"`
 	MinIdleConns          *int32         `description:"Minimum number of idle connections in the pool. If unset, uses pool_min_idle_conns from DSN or the pgx default of 0." env:"MIN_IDLE_CONNS" long:"min_idle_conns"`

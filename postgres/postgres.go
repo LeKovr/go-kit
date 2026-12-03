@@ -26,7 +26,7 @@ func Open(ctx context.Context, cfg Config, opts ...Option) (*pgxpool.Pool, error
 		return nil, errors.New("postgres: startup timeout must not be negative")
 	}
 	if cfg.StartupTimeout == 0 {
-		cfg.StartupTimeout = 5 * time.Second
+		cfg.StartupTimeout = 10 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, cfg.StartupTimeout)
 	defer cancel()
@@ -42,7 +42,16 @@ func Open(ctx context.Context, cfg Config, opts ...Option) (*pgxpool.Pool, error
 	}
 
 	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
+		// Close waits for in-flight warmup connections even after the startup deadline.
+		closed := make(chan struct{})
+		go func() {
+			pool.Close()
+			close(closed)
+		}()
+		select {
+		case <-closed:
+		case <-ctx.Done():
+		}
 
 		return nil, fmt.Errorf("ping PostgreSQL: %w", err)
 	}

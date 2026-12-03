@@ -50,6 +50,40 @@ func TestOpenFailure(t *testing.T) {
 	}
 }
 
+func TestOpenDeadlineWithBlockedWarmup(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	warming := make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		_, err := postgres.Open(t.Context(), postgres.Config{
+			DSN: testDSN + " pool_min_conns=1 pool_max_conns=2", StartupTimeout: 100 * time.Millisecond,
+		}, postgres.WithTracer(&acquireMarker{}), func(pc *pgxpool.Config) {
+			pc.BeforeConnect = func(ctx context.Context, _ *pgx.ConnConfig) error {
+				if ctx.Value(acquireKey{}) == nil {
+					close(warming)
+				}
+				<-release
+				return errors.New("connection stopped")
+			}
+		})
+		result <- err
+	}()
+	select {
+	case <-warming:
+	case <-time.After(2 * time.Second):
+		t.Fatal("background connection did not start")
+	}
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Open error = %v, want deadline exceeded", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Open waited for the blocked background connection after its deadline")
+	}
+}
+
 func TestOpenInvalidConfig(t *testing.T) {
 	for _, cfg := range []postgres.Config{
 		{DSN: testDSN, StartupTimeout: -time.Second},
@@ -135,8 +169,8 @@ func TestOpenDefaultStartupDeadline(t *testing.T) {
 	if !errors.Is(err, rejected) {
 		t.Fatal(err)
 	}
-	if tracer.deadline.Before(start.Add(5*time.Second)) || tracer.deadline.After(end.Add(5*time.Second)) {
-		t.Fatalf("startup Ping deadline = %v, want 5s after Open began", tracer.deadline)
+	if tracer.deadline.Before(start.Add(10*time.Second)) || tracer.deadline.After(end.Add(10*time.Second)) {
+		t.Fatalf("startup Ping deadline = %v, want 10s after Open began", tracer.deadline)
 	}
 }
 

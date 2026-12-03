@@ -28,7 +28,7 @@ services:
     environment:
       <<: *example-environment
       DB_DSN: "${DB_DSN:-}"
-      DB_STARTUP_TIMEOUT: "${DB_STARTUP_TIMEOUT:-5s}"
+      DB_STARTUP_TIMEOUT: "${DB_STARTUP_TIMEOUT:-10s}"
       DB_MAX_CONNS:
       DB_MIN_CONNS:
       DB_MIN_IDLE_CONNS:
