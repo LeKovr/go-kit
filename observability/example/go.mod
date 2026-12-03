@@ -5,12 +5,13 @@ go 1.26.0
 require (
 	github.com/LeKovr/go-kit/config v0.0.0
 	github.com/LeKovr/go-kit/observability v0.0.0
+	github.com/LeKovr/go-kit/postgres v0.0.0
 	github.com/LeKovr/go-kit/server v0.0.0
 	github.com/LeKovr/go-kit/server/grpc v0.0.0
 	github.com/LeKovr/go-kit/server/http v0.0.0
 	github.com/LeKovr/go-kit/slogger v0.0.0
 	github.com/exaring/otelpgx v0.13.0
-	github.com/jackc/pgx/v5 v5.9.2
+	github.com/jackc/pgx/v5 v5.13.0
 	github.com/nats-io/nats-server/v2 v2.12.12
 	github.com/nats-io/nats.go v1.51.0
 	go.opentelemetry.io/otel v1.47.0
@@ -35,7 +36,7 @@ require (
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
-	github.com/jackc/puddle/v2 v2.2.2 // indirect
+	github.com/jackc/puddle/v2 v2.2.3 // indirect
 	github.com/jessevdk/go-flags v1.6.1 // indirect
 	github.com/lmittmann/tint v1.0.3 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
@@ -68,6 +69,8 @@ require (
 replace github.com/LeKovr/go-kit/config => ../../config
 
 replace github.com/LeKovr/go-kit/observability => ..
+
+replace github.com/LeKovr/go-kit/postgres => ../../postgres
 
 replace github.com/LeKovr/go-kit/server => ../../server
 

@@ -6,6 +6,7 @@ use (
 	./logger
 	./observability
 	./observability/example
+	./postgres
 	./server
 	./server/grpc
 	./server/http
