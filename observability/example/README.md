@@ -3,6 +3,9 @@
 Демо связывает HTTP → gRPC → NATS → PostgreSQL и отправляет traces, логи и метрики
 через OpenTelemetry Collector в OpenObserve.
 
+`DB_STARTUP_TIMEOUT` ограничивает стартовую проверку PostgreSQL (по умолчанию 5s),
+`DB_TIMEOUT` — запросы воркера (по умолчанию 3s, значение должно быть положительным). Настройки пула описаны в [postgres](../../postgres/README.md).
+
 ## Запуск
 
 ```sh

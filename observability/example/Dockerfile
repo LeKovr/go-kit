@@ -1,7 +1,8 @@
-FROM golang:1.25.12-alpine3.23 AS build
+FROM golang:1.26.10-alpine AS build
 
 WORKDIR /src
 COPY config/*.go config/go.mod config/go.sum ./config/
+COPY postgres/*.go postgres/go.mod postgres/go.sum ./postgres/
 COPY server/*.go server/go.mod ./server/
 COPY server/http/*.go server/http/go.mod server/http/go.sum ./server/http/
 COPY server/grpc/*.go server/grpc/go.mod server/grpc/go.sum ./server/grpc/

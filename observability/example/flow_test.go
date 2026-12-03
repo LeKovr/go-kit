@@ -16,8 +16,8 @@ import (
 
 	"github.com/LeKovr/go-kit/observability"
 	"github.com/LeKovr/go-kit/observability/example/api"
+	"github.com/LeKovr/go-kit/postgres"
 	"github.com/exaring/otelpgx"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 	"go.opentelemetry.io/otel/baggage"
@@ -78,19 +78,13 @@ func TestCalculationFlow(t *testing.T) {
 		})
 	}
 
-	poolConfig, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	poolConfig.ConnConfig.Tracer = services["nats-worker"].PGXTracer(otelpgx.WithDisableSQLStatementInAttributes())
-	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
+	pool, err := postgres.Open(ctx, postgres.Config{DSN: dsn},
+		postgres.WithTracer(services["nats-worker"].PGXTracer(otelpgx.WithDisableSQLStatementInAttributes())),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if err := pool.Ping(ctx); err != nil {
-		t.Fatal(err)
-	}
 	if err := services["nats-worker"].RecordPGXPoolStats(pool); err != nil {
 		t.Fatal(err)
 	}

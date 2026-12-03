@@ -10,6 +10,15 @@ import (
 	"github.com/nats-io/nats.go"
 )
 
+func TestWorkerRejectsInvalidDBTimeout(t *testing.T) {
+	for _, timeout := range []time.Duration{0, -time.Second} {
+		cfg := Config{DB: DBConfig{Timeout: timeout}}
+		if err := runNATSWorker(t.Context(), cfg, nil); err == nil || err.Error() != "DB_TIMEOUT must be positive" {
+			t.Errorf("DB_TIMEOUT=%v: got %v", timeout, err)
+		}
+	}
+}
+
 func TestNATSDrain(t *testing.T) {
 	for _, scenario := range []string{"graceful", "rejected reply", "timeout", "zero"} {
 		t.Run(scenario, func(t *testing.T) {

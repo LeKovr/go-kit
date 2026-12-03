@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/LeKovr/go-kit/observability"
+	"github.com/LeKovr/go-kit/postgres"
 	"github.com/LeKovr/go-kit/slogger"
 	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -31,11 +32,14 @@ type NATSConfig struct {
 
 // DBConfig holds PostgreSQL connection and query settings for the demo.
 type DBConfig struct {
-	DSN     string        `description:"PostgreSQL connection string" env:"DSN" long:"dsn"`
-	Timeout time.Duration `default:"3s" description:"PostgreSQL connection and query timeout" env:"TIMEOUT" long:"timeout"`
+	postgres.Config
+	Timeout time.Duration `default:"3s" description:"PostgreSQL query timeout" env:"TIMEOUT" long:"timeout"`
 }
 
 func runNATSWorker(ctx context.Context, cfg Config, obs *observability.Service) error {
+	if cfg.DB.Timeout <= 0 {
+		return errors.New("DB_TIMEOUT must be positive")
+	}
 	if cfg.NATS.GracePeriod < 0 {
 		return errors.New("NATS grace period must not be negative")
 	}
@@ -51,12 +55,9 @@ func runNATSWorker(ctx context.Context, cfg Config, obs *observability.Service) 
 		return err
 	}
 
-	poolCfg, err := pgxpool.ParseConfig(cfg.DB.DSN)
-	if err != nil {
-		return err
-	}
-	poolCfg.ConnConfig.Tracer = obs.PGXTracer(otelpgx.WithDisableSQLStatementInAttributes())
-	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
+	pool, err := postgres.Open(ctx, cfg.DB.Config,
+		postgres.WithTracer(obs.PGXTracer(otelpgx.WithDisableSQLStatementInAttributes())),
+	)
 	if err != nil {
 		return err
 	}
@@ -64,12 +65,6 @@ func runNATSWorker(ctx context.Context, cfg Config, obs *observability.Service) 
 	if err := obs.RecordPGXPoolStats(pool,
 		otelpgx.WithStatsAttributes(attribute.String("db.client.connection.pool.name", "primary")),
 	); err != nil {
-		return err
-	}
-	pingCtx, cancel := context.WithTimeout(ctx, cfg.DB.Timeout)
-	err = pool.Ping(pingCtx)
-	cancel()
-	if err != nil {
 		return err
 	}
 

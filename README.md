@@ -29,6 +29,7 @@ Set of usefull golang packages
 | [server/grpc](server/grpc/) | gRPC-сервер: Serve/Shutdown, drain RPC | [![server/grpc][grr1]][grr2] |
 | [slogger](slogger/) | slog-совместимый логгер: файл/stdout, формат, `NewContext`/`FromContext`, scope | [![slogger][grd1]][grd2] |
 | [observability](observability/) | OTel-телеметрия: middleware, HTTP/gRPC/NATS/pgx-хендлеры | [![observability][grf1]][grf2] |
+| [postgres](postgres/) | подключение к PostgreSQL через pgxpool с проверкой связи | — |
 | [ver](ver/) | проверка версии приложения | [![ver][gre1]][gre2] |
 | [logger](logger/) | **deprecated** — legacy-обёртка логгинга (zerolog); используйте `slogger` | [![logger][gra1]][gra2] |
 
