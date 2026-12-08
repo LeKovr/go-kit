@@ -55,12 +55,6 @@ func TestOpenOsArgs(t *testing.T) {
 }
 
 func TestEnvBool(t *testing.T) {
-	// Save original args
-	a := os.Args
-	e := os.Getenv(BoolName)
-	//	os.Setenv(BoolName, "")
-	os.Args = []string{a[0]}
-
 	tests := []struct {
 		name   string
 		set    bool
@@ -73,19 +67,17 @@ func TestEnvBool(t *testing.T) {
 		{"Set false => false", true, "false", false},
 	}
 	for _, tt := range tests {
-		if tt.set {
-			os.Setenv(BoolName, tt.val)
+		t.Setenv(BoolName, tt.val)
+		if !tt.set {
+			if err := os.Unsetenv(BoolName); err != nil {
+				t.Fatal(err)
+			}
 		}
 		cfg := &BoolConfig{}
-		err := Open(cfg)
+		err := Open(cfg, "--")
 		assert.NoError(t, err)
 		assert.Equal(t, tt.result, cfg.BoolVar, tt.name)
 	}
-
-	// Restore original args
-	os.Setenv(BoolName, e)
-	os.Args = a
-
 }
 
 func TestClose(t *testing.T) {
