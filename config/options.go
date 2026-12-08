@@ -82,6 +82,13 @@ func (opt EnableConfigDump) GoKitConfigDumpRequested(cfg any) error {
 }
 
 func ProcessOptions(cfg any) error {
+	if err := processDisplayOptions(cfg); err != nil {
+		return err
+	}
+	return processDumpOption(cfg)
+}
+
+func processDisplayOptions(cfg any) error {
 
 	if v, ok := cfg.(IsShowVersionRequested); ok {
 		if err := v.GoKitConfigShowVersionRequested(); err != nil {
@@ -93,6 +100,10 @@ func ProcessOptions(cfg any) error {
 			return err
 		}
 	}
+	return nil
+}
+
+func processDumpOption(cfg any) error {
 	if v, ok := cfg.(IsDumpRequested); ok {
 		if err := v.GoKitConfigDumpRequested(cfg); err != nil {
 			return err

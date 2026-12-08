@@ -14,14 +14,16 @@ import (
 
 // GroupDef - атрибуты группы параметров.
 type GroupDef struct {
-	Items []Def `json:"items"`
+	Validate string `json:"validate,omitempty"`
+	Items    []Def  `json:"items"`
 }
 
 // ItemDef - атрибуты параметра конфигурации.
 type ItemDef struct {
-	Type    string   `json:"type"`
-	Default string   `json:"default,omitempty"`
-	Options []string `json:"options,omitempty"`
+	Validate string   `json:"validate,omitempty"`
+	Type     string   `json:"type"`
+	Default  string   `json:"default,omitempty"`
+	Options  []string `json:"options,omitempty"`
 }
 
 // Def - атрибуты группы/параметра конфигурации.
@@ -72,11 +74,17 @@ func PrintConfig(obj any, format string) {
 
 // PrintConfigM выводит конфиг в формате Makefile (onlyEnv) или MarkDown.
 func PrintConfigM(defs []Def, onlyEnv bool, namePrefix, envPrefix, title string) {
+	printConfigGroup(defs, onlyEnv, namePrefix, envPrefix, title, "")
+}
 
+func printConfigGroup(defs []Def, onlyEnv bool, namePrefix, envPrefix, title, rule string) {
+	if rule != "" {
+		title += " (validate: " + rule + ")"
+	}
 	var fieldsFound bool
 	childs := []Def{}
 	for _, def := range defs {
-		if onlyEnv && def.Env == "" {
+		if onlyEnv && def.Env == "" && !def.IsGroup {
 			continue
 		}
 		if def.IsGroup {
@@ -97,12 +105,6 @@ func PrintConfigM(defs []Def, onlyEnv bool, namePrefix, envPrefix, title string)
 			} else {
 				fmt.Printf(HeaderFormatMk, title)
 			}
-			if namePrefix != "" {
-				namePrefix = namePrefix + "."
-			}
-			if envPrefix != "" {
-				envPrefix = envPrefix + "_"
-			}
 		}
 		typ := def.Item.Type
 		d := def.Item.Default
@@ -113,14 +115,21 @@ func PrintConfigM(defs []Def, onlyEnv bool, namePrefix, envPrefix, title string)
 			// у bool по умолчанию - false
 			d = "false"
 		}
-		n := namePrefix + def.Name
-		e := envPrefix + def.Env
+		n := joinConfigName(namePrefix, def.Name, ".")
+		e := joinConfigName(envPrefix, def.Env, "_")
 		dLabel := d
+		description := def.Description
+		if rule := def.Item.Validate; rule != "" {
+			if !onlyEnv {
+				rule = strings.ReplaceAll(rule, "|", `\|`)
+			}
+			description += " (validate: " + rule + ")"
+		}
 		if onlyEnv {
 			if dLabel != "" {
 				dLabel = " " + dLabel
 			}
-			fmt.Printf(LineFormatMk, def.Description, typ, d, e, dLabel)
+			fmt.Printf(LineFormatMk, description, typ, d, e, dLabel)
 		} else {
 			if d != "" {
 				// TODO: strings.ReplaceAll(d, "`", "\`")
@@ -130,15 +139,32 @@ func PrintConfigM(defs []Def, onlyEnv bool, namePrefix, envPrefix, title string)
 				e = "-"
 			}
 			de := strings.ReplaceAll(d, "\n", `\n`)
-			fmt.Printf(LineFormatMD, n, e, typ, de, def.Description)
+			fmt.Printf(LineFormatMD, n, e, typ, de, description)
+		}
+	}
+	if !fieldsFound && rule != "" {
+		if onlyEnv {
+			fmt.Printf(HeaderFormatMk, title)
+		} else {
+			fmt.Printf(HeaderFormatMD, title, "")
 		}
 	}
 	for _, def := range childs {
 		// Подключаем вложенные группы
-		np := namePrefix + def.Name
-		ep := envPrefix + def.Env
-		PrintConfigM(def.Group.Items, onlyEnv, np, ep, def.Description)
+		np := joinConfigName(namePrefix, def.Name, ".")
+		ep := joinConfigName(envPrefix, def.Env, "_")
+		printConfigGroup(def.Group.Items, onlyEnv, np, ep, def.Description, def.Group.Validate)
 	}
+}
+
+func joinConfigName(prefix, name, separator string) string {
+	if prefix == "" {
+		return name
+	}
+	if name == "" {
+		return prefix
+	}
+	return prefix + separator + name
 }
 
 // FetchDefs fetch config definitions from Config struct.
@@ -161,6 +187,9 @@ func FetchDefs(obj any) []Def {
 	rv := []Def{}
 	for i := range t.NumField() {
 		field := t.Field(i)
+		if field.Tag.Get("no-flag") != "" {
+			continue
+		}
 		fv := v.Field(i)
 		ft := field.Type
 
@@ -185,7 +214,10 @@ func FetchDefs(obj any) []Def {
 				continue
 			}
 			if def.IsGroup {
-				def.Group = &GroupDef{Items: FetchDefs(fv.Interface())}
+				def.Group = &GroupDef{Items: FetchDefs(fv.Interface()), Validate: field.Tag.Get("validate")}
+				if def.Group.Validate == "-" {
+					def.Group.Validate = ""
+				}
 				rv = append(rv, *def)
 			} else {
 				siblings := FetchDefs(fv.Interface())
@@ -243,8 +275,9 @@ func fetchFields(tag reflect.StructTag) *Def {
 		Env:         rv["env"],
 		Description: rv["description"],
 		Item: &ItemDef{
-			Default: rv["default"],
-			Options: result,
+			Default:  rv["default"],
+			Validate: tag.Get("validate"),
+			Options:  result,
 		},
 	}
 	if def.Name == "" {
