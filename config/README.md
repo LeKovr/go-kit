@@ -30,7 +30,7 @@ type Config struct {
 	config.EnableConfigDefGen
 	config.EnableConfigDump
 
-	// ... other config options ...
+	Port int `long:"port" env:"PORT" default:"8080" validate:"gte=1,lte=65535" description:"TCP port"`
 }
 
 const (
@@ -81,6 +81,7 @@ Application Options:
       --version                  Show version and exit
       --config_gen=[|json|md|mk] Generate and print config definition in given format and exit (default: '', means skip) [$CONFIG_GEN]
       --config_dump=             Dump config dest filename [$CONFIG_DUMP]
+      --port=                    TCP port (validate: gte=1,lte=65535) (default: 8080) [$PORT]
 
 Help Options:
   -h, --help                     Show this help message
@@ -108,8 +109,10 @@ Help Options:
 
 ## Проверка значений
 
-После разбора CLI, ENV и значений по умолчанию `config.Open` проверяет поля по тегам
+В конфигурации без подкоманд после разбора CLI, ENV и значений по умолчанию `config.Open` проверяет поля по тегам
 [go-playground/validator](https://pkg.go.dev/github.com/go-playground/validator/v10).
+
+Если объявлена хотя бы одна подкоманда, `Open` пропускает автоматическую проверку по тегам `validate` целиком, включая общие поля. В начале `Execute` приложение может вызвать `config.Validate` для нужных структур. Правила `required` и `choice` по-прежнему проверяет парсер.
 
 ```go
 type Config struct {
@@ -123,7 +126,7 @@ type Config struct {
 - **Диапазон.** Без `--port` и `PORT` проверку проходит значение по умолчанию `8080`. Значения `1` и `65535` тоже допустимы, а `PORT=65536` даст ошибку.
 - **Список вариантов.** `choice` уже отклонит `--mode=other`. Дублировать список через `validate:"oneof=client server"` не нужно.
 
-В `--help` рядом с `--port` видно `(validate: gte=1,lte=65535)`. При `PORT=65536` ошибка аргументов указывает поле `Port` и нарушенное правило `lte=65535`. Дамп записывается только после проверки.
+В `--help` рядом с `--port` видно `(validate: gte=1,lte=65535)`. При `PORT=65536` ошибка аргументов указывает поле `Port` и нарушенное правило `lte=65535`. Для сервиса без подкоманд дамп записывается только после проверки.
 После успешного разбора аргументов версия и генерация документации доступны даже при нарушении правил `validate`.
 Для тега `validate` на самой группе справка выводит название группы и правило. В Markdown и шаблоне Makefile правило указано в заголовке группы, в JSON — в `group.validate`.
 Генератор включает правила в описание Markdown, комментарии Makefile и поле `validate` в JSON.

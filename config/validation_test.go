@@ -144,3 +144,20 @@ func TestOpenValidationRelatedFieldsAndSlices(t *testing.T) {
 	require.ErrorContains(t, Open(&config{}, "--max=1"), "gtefield")
 	require.ErrorContains(t, Open(&config{}, "--max=3", "--port=443", "--port=0"), "Ports[1]")
 }
+
+func TestOpenLeavesSubcommandValidationToCaller(t *testing.T) {
+	var cfg struct {
+		Limit int `long:"limit" validate:"gt=0"`
+		Send  struct {
+			Port int `long:"port" validate:"gt=0"`
+		} `command:"send"`
+	}
+	require.NoError(t, Open(&cfg, "send", "--port=0"))
+	err := Validate(&cfg.Send)
+	require.ErrorContains(t, err, "Port: failed validation rule 'gt=0'")
+	Close(err, func(code int) { require.Equal(t, ExitBadArgs, code) })
+
+	require.NoError(t, Open(&cfg, "send", "--port=443"))
+	require.NoError(t, Validate(&cfg.Send))
+	require.ErrorContains(t, Validate(&cfg), "Limit")
+}

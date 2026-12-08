@@ -12,7 +12,7 @@ type Config struct {
 	config.EnableConfigDefGen
 	config.EnableConfigDump
 
-	// ... other config options ...
+	Port int `long:"port" env:"PORT" default:"8080" validate:"gte=1,lte=65535" description:"TCP port"`
 }
 
 const (

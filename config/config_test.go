@@ -117,3 +117,36 @@ func Example_versionRequested() {
 	// app version
 	// version printed
 }
+
+type countingCommand struct {
+	calls int
+}
+
+func (c *countingCommand) Execute([]string) error {
+	c.calls++
+	return nil
+}
+
+func TestOpenDisplayOptionsBeforeExecute(t *testing.T) {
+	t.Setenv("CONFIG_GEN", "")
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		err   error
+		calls int
+	}{
+		{"version", []string{"--version", "send"}, ErrVersion, 0},
+		{"config generation", []string{"--config_gen=json", "send"}, ErrConfGen, 0},
+		{"normal command", []string{"send"}, nil, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var cfg struct {
+				EnableShowVersion
+				EnableConfigDefGen
+				Send countingCommand `command:"send"`
+			}
+			assert.ErrorIs(t, Open(&cfg, tc.args...), tc.err)
+			assert.Equal(t, tc.calls, cfg.Send.calls)
+		})
+	}
+}

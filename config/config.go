@@ -81,7 +81,13 @@ func printGroupValidationHelp(defs []Def, parent string) {
 	}
 }
 
-func formatValidationError(err error) error {
+type validationError string
+
+func (e validationError) Error() string { return string(e) }
+
+// Validate checks the validate tags of cfg and its nested fields.
+func Validate(cfg any) error {
+	err := validate.Struct(cfg)
 	fields, ok := err.(validator.ValidationErrors)
 	if !ok {
 		return err
@@ -95,13 +101,21 @@ func formatValidationError(err error) error {
 		}
 		messages = append(messages, fmt.Sprintf("%s: failed validation rule '%s'", field.Namespace(), rule))
 	}
-	return errors.New(strings.Join(messages, "\n"))
+	return validationError(strings.Join(messages, "\n"))
 }
 
 // Open loads flags from args (if given) or command flags and ENV otherwise
 func Open(cfg any, args ...string) (err error) {
 	p := flags.NewParser(cfg, flags.Default) //  HelpFlag | PrintErrors | PassDoubleDash
 	addValidationHelp(p.Command)
+	var displayErr error
+	p.CommandHandler = func(cmd flags.Commander, args []string) error {
+		displayErr = processDisplayOptions(cfg)
+		if displayErr != nil || cmd == nil {
+			return nil
+		}
+		return cmd.Execute(args)
+	}
 	if len(args) == 0 {
 		_, err = p.Parse()
 	} else {
@@ -114,13 +128,14 @@ func Open(cfg any, args ...string) (err error) {
 		}
 		return ErrBadArgsContainer{err}
 	}
-	if err := processDisplayOptions(cfg); err != nil {
-		return err
+	if displayErr != nil {
+		return displayErr
 	}
-	if err := validate.Struct(cfg); err != nil {
-		err = formatValidationError(err)
-		fmt.Fprintln(os.Stderr, err)
-		return ErrBadArgsContainer{err}
+	if len(p.Commands()) == 0 {
+		if err := Validate(cfg); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return ErrBadArgsContainer{err}
+		}
 	}
 	return processDumpOption(cfg)
 }
@@ -139,6 +154,9 @@ func Close(e error, exitFunc func(code int)) {
 		code = ExitNormal
 	case errors.Is(e, ErrPrinted):
 		// error was already printed
+	case errors.As(e, new(validationError)):
+		fmt.Fprintln(os.Stderr, e)
+		code = ExitBadArgs
 	case errors.As(e, &ErrBadArgsContainer{}):
 		code = ExitBadArgs
 	default:
