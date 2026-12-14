@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"strings"
@@ -20,12 +21,12 @@ import (
 const DefaultETagMaxBodyBytes = 1 << 20
 
 type etagResponseWriter struct {
-	w              http.ResponseWriter
-	maxBodyBytes   int
-	status         int // First final status, including the implicit 200 from Write.
-	explicitHeader bool
-	passthrough    bool
-	body           bytes.Buffer
+	w            http.ResponseWriter
+	maxBodyBytes int
+	status       int // First final status, including the implicit 200 from Write.
+	header       http.Header
+	passthrough  bool
+	body         bytes.Buffer
 }
 
 func withETag(next http.Handler, maxBodyBytes int) http.Handler {
@@ -38,8 +39,8 @@ func withETag(next http.Handler, maxBodyBytes int) http.Handler {
 			WriteHeader: func(next httpsnoop.WriteHeaderFunc) httpsnoop.WriteHeaderFunc {
 				return ew.writeHeader(next)
 			},
-			Write: func(next httpsnoop.WriteFunc) httpsnoop.WriteFunc {
-				return ew.write(next)
+			Write: func(_ httpsnoop.WriteFunc) httpsnoop.WriteFunc {
+				return ew.writeBody
 			},
 			Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc {
 				return func() {
@@ -94,29 +95,31 @@ func (ew *etagResponseWriter) writeHeader(next httpsnoop.WriteHeaderFunc) httpsn
 		if code >= 100 && code < 200 {
 			// Only 101 ends the HTTP exchange and switches protocols.
 			ew.passthrough = code == http.StatusSwitchingProtocols
+			if ew.passthrough {
+				ew.status = code
+			}
 			next(code)
 			return
 		}
 		ew.status = code
-		ew.explicitHeader = true
-	}
-}
-
-func (ew *etagResponseWriter) write(next httpsnoop.WriteFunc) httpsnoop.WriteFunc {
-	return func(body []byte) (int, error) {
-		if ew.passthrough {
-			return next(body)
-		}
-		return ew.writeBody(body)
+		ew.header = ew.w.Header().Clone()
 	}
 }
 
 func (ew *etagResponseWriter) writeBody(body []byte) (int, error) {
+	switch ew.status {
+	case http.StatusSwitchingProtocols, http.StatusNoContent, http.StatusNotModified:
+		if len(body) == 0 {
+			return 0, nil
+		}
+		return 0, http.ErrBodyNotAllowed
+	}
 	if ew.passthrough {
 		return ew.w.Write(body)
 	}
 	if ew.status == 0 {
 		ew.status = http.StatusOK
+		ew.header = ew.w.Header().Clone()
 	}
 	if ew.body.Len()+len(body) <= ew.maxBodyBytes {
 		return ew.body.Write(body)
@@ -127,15 +130,37 @@ func (ew *etagResponseWriter) writeBody(body []byte) (int, error) {
 	return ew.w.Write(body)
 }
 
+// Send the headers as they were at the first final WriteHeader or Write.
+// Trailers are the exception: their values are set after that point.
+func (ew *etagResponseWriter) commit(code int) {
+	h := ew.w.Header()
+	trailers := make(http.Header)
+	for _, line := range ew.header.Values("Trailer") {
+		for key := range strings.SplitSeq(line, ",") {
+			key = http.CanonicalHeaderKey(strings.TrimSpace(key))
+			trailers[key] = h[key]
+		}
+	}
+	for key, values := range h {
+		if strings.HasPrefix(key, http.TrailerPrefix) {
+			trailers[key] = values
+		}
+	}
+	clear(h)
+	maps.Copy(h, ew.header)
+	ew.w.WriteHeader(code)
+	maps.Copy(h, trailers)
+}
+
 func (ew *etagResponseWriter) startPassthrough(commitEmpty bool) error {
 	if ew.passthrough {
 		return nil
 	}
 	ew.passthrough = true
 
-	if ew.explicitHeader {
-		ew.w.WriteHeader(ew.status)
-	} else if ew.body.Len() == 0 && commitEmpty {
+	if ew.status != 0 {
+		ew.commit(ew.status)
+	} else if commitEmpty {
 		ew.w.WriteHeader(http.StatusOK)
 	}
 	if ew.body.Len() == 0 {
@@ -156,23 +181,21 @@ func (ew *etagResponseWriter) finish(r *http.Request) error {
 	}
 
 	body := ew.body.Bytes()
-	if ew.status == http.StatusOK && len(body) != 0 && ew.w.Header().Get("ETag") == "" {
-		if ew.w.Header().Get("Content-Type") == "" {
-			ew.w.Header().Set("Content-Type", http.DetectContentType(body))
+	if ew.status == http.StatusOK && len(body) != 0 && ew.header.Get("ETag") == "" {
+		if _, explicit := ew.header["Content-Type"]; !explicit && ew.header.Get("Content-Encoding") == "" {
+			ew.header.Set("Content-Type", http.DetectContentType(body))
 		}
 		sum := sha256.Sum256(body)
 		tag := fmt.Sprintf(`"%x"`, sum)
-		ew.w.Header().Set("ETag", tag)
+		ew.header.Set("ETag", tag)
 		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && etagMatches(r.Header.Get("If-None-Match"), tag) {
-			ew.w.Header().Del("Content-Length")
-			ew.w.WriteHeader(http.StatusNotModified)
+			ew.header.Del("Content-Length")
+			ew.commit(http.StatusNotModified)
 			return nil
 		}
 	}
 
-	if ew.explicitHeader {
-		ew.w.WriteHeader(ew.status)
-	}
+	ew.commit(ew.status)
 	if len(body) == 0 {
 		return nil
 	}

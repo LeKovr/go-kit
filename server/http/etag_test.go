@@ -133,3 +133,59 @@ func TestETagConfiguredLimitSwitchesToStreaming(t *testing.T) {
 		t.Fatal("large response body changed")
 	}
 }
+
+func TestETagCommittedHeaders(t *testing.T) {
+	for _, mode := range []string{"write", "header", "flush", "overflow", "empty"} {
+		t.Run(mode, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			withETag(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				h := w.Header()
+				h.Set("X-Value", "original")
+				h.Set("Trailer", "X-Final")
+				switch mode {
+				case "header":
+					w.WriteHeader(http.StatusOK)
+				case "empty":
+					_, _ = w.Write(nil)
+				default:
+					_, _ = w.Write([]byte("a"))
+				}
+				h["X-Value"][0] = "late"
+				w.Header().Set("X-Late", "ignore")
+				w.Header().Set("X-Final", "done")
+				w.Header().Set(http.TrailerPrefix+"X-Extra", "value")
+				switch mode {
+				case "flush":
+					w.(http.Flusher).Flush()
+				case "overflow":
+					_, _ = w.Write([]byte("bc"))
+				case "header":
+					_, _ = w.Write([]byte("x"))
+				}
+			}), 2).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+			resp := rec.Result()
+			if resp.Header.Get("X-Value") != "original" || resp.Header.Get("X-Late") != "" || resp.Header.Get("X-Final") != "" {
+				t.Errorf("response headers: %v", resp.Header)
+			}
+			if resp.Trailer.Get("X-Final") != "done" || resp.Trailer.Get("X-Extra") != "value" {
+				t.Errorf("trailers: %v", resp.Trailer)
+			}
+		})
+	}
+}
+
+func TestETagRejectsBody(t *testing.T) {
+	for _, status := range []int{http.StatusSwitchingProtocols, http.StatusNoContent, http.StatusNotModified} {
+		rec := httptest.NewRecorder()
+		withETag(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			n, err := w.Write([]byte("forbidden"))
+			if n != 0 || err != http.ErrBodyNotAllowed {
+				t.Errorf("status %d: Write = %d, %v", status, n, err)
+			}
+		}), 0).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+		if rec.Code != status || rec.Body.Len() != 0 {
+			t.Errorf("got %d %q, want %d with no body", rec.Code, rec.Body.String(), status)
+		}
+	}
+}
