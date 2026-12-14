@@ -4,6 +4,7 @@ package config
 
 import (
 	"errors"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -204,6 +205,41 @@ func TestDefaults_DoesNotMutateOriginal(t *testing.T) {
 	}
 	if result.DSN == "" {
 		t.Error("result should have default DSN")
+	}
+}
+
+func TestDefaults_PointerGroup(t *testing.T) {
+	type config struct {
+		Server *ServerConfig `group:"Server" namespace:"srv"`
+	}
+	input := config{Server: &ServerConfig{Host: "custom"}}
+	got, err := Defaults(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Server == nil || got.Server.Host != "custom" || got.Server.Port != 8080 {
+		t.Fatalf("unexpected server settings: %+v", got.Server)
+	}
+	got.Server.Host = "changed"
+	if input.Server.Host != "custom" || input.Server.Port != 0 {
+		t.Fatalf("input was modified: %+v", input.Server)
+	}
+	empty, err := Defaults(config{})
+	if err != nil || empty.Server == nil || empty.Server.Host != "localhost" {
+		t.Fatalf("nil group: %+v, %v", empty.Server, err)
+	}
+}
+
+func TestDefaults_PreservesStructValues(t *testing.T) {
+	type config struct {
+		Addr    netip.Addr `long:"addr"`
+		Custom  CustomType `long:"custom" default:"example"`
+		private string
+	}
+	input := config{netip.MustParseAddr("127.0.0.1"), CustomType{"explicit"}, "keep"}
+	got, err := Defaults(input)
+	if err != nil || got != input {
+		t.Fatalf("Defaults = %+v, %v, want %+v", got, err, input)
 	}
 }
 

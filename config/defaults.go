@@ -5,7 +5,6 @@ package config
 import (
 	"fmt"
 	"reflect"
-	"time"
 
 	flags "github.com/jessevdk/go-flags"
 )
@@ -14,17 +13,17 @@ import (
 // tags. It ignores environment variables, command-line arguments and required
 // flags. Use Open to load configuration from the environment and command line.
 func Defaults[T any](src T) (T, error) {
-	var result, zero T
+	var defaults, zero T
 	p := flags.NewNamedParser("", flags.None)
-	if _, err := p.AddGroup("Application Options", "", &result); err != nil {
+	if _, err := p.AddGroup("Application Options", "", &defaults); err != nil {
 		return zero, err
 	}
 	if err := applyCommandDefaults(p.Command); err != nil {
 		return zero, err
 	}
 
-	overrideNonZero(reflect.ValueOf(&result).Elem(), reflect.ValueOf(src))
-	return result, nil
+	fillDefaults(reflect.ValueOf(&src).Elem(), reflect.ValueOf(defaults))
+	return src, nil
 }
 
 func applyCommandDefaults(cmd *flags.Command) error {
@@ -62,40 +61,44 @@ func applyGroupDefaults(group *flags.Group) error {
 	return nil
 }
 
-// overrideNonZero copies non-zero fields from src on top of dst so that
-// explicit caller values always win over defaults.
-// It recurses into struct fields so nested groups are handled transparently.
-func overrideNonZero(dst, src reflect.Value) {
-	t := src.Type()
-	for i := 0; i < t.NumField(); i++ {
-		sf := src.Field(i)
-		df := dst.Field(i)
-
-		if !df.CanSet() {
+// Start with the caller's value copy so private fields remain intact.
+// A struct used as a single option (e.g. netip.Addr) is an atomic value.
+func fillDefaults(dst, defaults reflect.Value) {
+	for i := range dst.NumField() {
+		field := dst.Field(i)
+		if !field.CanSet() {
 			continue
 		}
-
-		switch sf.Kind() {
-		case reflect.Struct:
-			// time.Time and similar leaf structs must be copied whole, not
-			// recursed into field-by-field.
-			if sf.Type() == reflect.TypeOf(time.Time{}) {
-				if !sf.IsZero() {
-					df.Set(sf)
+		tag := dst.Type().Field(i).Tag
+		if tag.Get("no-flag") != "" {
+			continue
+		}
+		def := defaults.Field(i)
+		option := tag.Get("long") != "" || tag.Get("short") != "" || tag.Get("ini-name") != ""
+		if !option {
+			switch field.Kind() {
+			case reflect.Struct:
+				fillDefaults(field, def)
+				continue
+			case reflect.Pointer:
+				// go-flags allocated a struct for a nested group. Merge into
+				// a fresh copy, never through the caller's pointer.
+				if field.Type().Elem().Kind() == reflect.Struct && !def.IsNil() {
+					group := reflect.New(field.Type().Elem())
+					if !field.IsNil() {
+						group.Elem().Set(field.Elem())
+					}
+					fillDefaults(group.Elem(), def.Elem())
+					field.Set(group)
+					continue
 				}
-			} else {
-				overrideNonZero(df, sf)
 			}
-		default:
-			if !sf.IsZero() {
-				df.Set(sf)
-			} else if df.Kind() == reflect.Map && df.IsNil() {
-				// go-flags initializes map options even without a default tag.
-				tag := t.Field(i).Tag
-				isOption := tag.Get("long") != "" || tag.Get("short") != "" || tag.Get("ini-name") != ""
-				if isOption && tag.Get("no-flag") == "" {
-					df.Set(reflect.MakeMap(df.Type()))
-				}
+		}
+		if field.IsZero() {
+			field.Set(def)
+			// Match go-flags for map options without a default tag.
+			if option && field.Kind() == reflect.Map && field.IsNil() {
+				field.Set(reflect.MakeMap(field.Type()))
 			}
 		}
 	}
