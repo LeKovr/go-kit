@@ -54,6 +54,94 @@ type AppConfig struct {
 
 // ---- tests ----
 
+func TestDefaults_IgnoresEnvironment(t *testing.T) {
+	type database struct {
+		Port int `long:"port" env:"PORT" default:"5432"`
+	}
+	type app struct {
+		DB database `group:"Database" namespace:"db" env-namespace:"DB"`
+	}
+	type config struct {
+		Name  string `long:"name" env:"APP_NAME" default:"demo"`
+		Token string `long:"token" env:"APP_TOKEN" required:"true"`
+		App   app    `group:"Application" namespace:"app" env-namespace:"APP"`
+	}
+
+	t.Setenv("APP_NAME", "from-env")
+	t.Setenv("APP_TOKEN", "secret")
+	t.Setenv("APP_DB_PORT", "not-a-number")
+	cfg, err := Defaults(config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertStr(t, "Name", cfg.Name, "demo")
+	assertStr(t, "Token", cfg.Token, "")
+	assertInt(t, "Port", int64(cfg.App.DB.Port), 5432)
+
+	t.Setenv("APP_DB_PORT", "6543")
+	var parsed config
+	if err := Open(&parsed, "--"); err != nil {
+		t.Fatal(err)
+	}
+	assertStr(t, "Name", parsed.Name, "from-env")
+	assertStr(t, "Token", parsed.Token, "secret")
+	assertInt(t, "Port", int64(parsed.App.DB.Port), 6543)
+}
+
+func TestDefaults_SubcommandsIgnoreEnvironment(t *testing.T) {
+	type config struct {
+		Run struct {
+			Workers int `long:"workers" env:"RUN_WORKERS" default:"4"`
+		} `command:"run"`
+	}
+	t.Setenv("RUN_WORKERS", "8")
+	cfg, err := Defaults(config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertInt(t, "Run.Workers", int64(cfg.Run.Workers), 4)
+}
+
+func TestDefaults_IgnoresShellCompletion(t *testing.T) {
+	t.Setenv("GO_FLAGS_COMPLETION", "1")
+	cfg, err := Defaults(AppConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertInt(t, "Workers", int64(cfg.Workers), 4)
+}
+
+func TestDefaults_MapIgnoresEnvironment(t *testing.T) {
+	type config struct {
+		Ports map[string]int `long:"ports" env:"APP_PORTS" env-delim:"," default:"http:80" default:"https:443"`
+		Extra map[string]int `long:"extra" env:"APP_EXTRA"`
+	}
+	t.Setenv("APP_PORTS", "http:8080,grpc:9090")
+	t.Setenv("APP_EXTRA", "db:5432")
+	cfg, err := Defaults(config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Ports) != 2 || cfg.Ports["http"] != 80 || cfg.Ports["https"] != 443 {
+		t.Fatalf("unexpected default ports: %v", cfg.Ports)
+	}
+	if cfg.Extra == nil || len(cfg.Extra) != 0 {
+		t.Fatalf("expected an empty writable map, got %#v", cfg.Extra)
+	}
+}
+
+func TestDefaults_InvalidChoiceNotMaskedByEnvironment(t *testing.T) {
+	type config struct {
+		Mode string `long:"mode" env:"APP_MODE" choice:"dev" choice:"prod" default:"unknown"`
+	}
+	t.Setenv("APP_MODE", "dev")
+	_, err := Defaults(config{})
+	var flagErr *flags.Error
+	if !errors.As(err, &flagErr) || flagErr.Type != flags.ErrInvalidChoice {
+		t.Fatalf("expected flags.ErrInvalidChoice, got %v", err)
+	}
+}
+
 func TestDefaults_EmptyStruct(t *testing.T) {
 	cfg, err := Defaults(AppConfig{})
 	if err != nil {
