@@ -34,8 +34,9 @@ vet:
 	$(GO) vet $(PACKAGES)
 	$(call standalone,$(GO) vet ./...)
 
+# govulncheck requires a go.mod even when scanning the entire workspace.
 vuln:
-	$(GOVULNCHECK) $(PACKAGES)
+	$(GOVULNCHECK) -C $(firstword $(MODULES)) $(abspath $(PACKAGES))
 	$(call standalone,$(GOVULNCHECK) ./...)
 
 tidy-check:
