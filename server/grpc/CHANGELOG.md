@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased] - 2026-12-14
+
+- Обновлены `golang.org/x/net` до `v0.64.0`, `x/sys` до `v0.50.0` и
+  `x/text` до `v0.44.0` (64bdb7d).
+
 ## [0.1.1] - 2026-11-27
 
 - upd: bump deps (ae9de9e)

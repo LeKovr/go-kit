@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.2] - 2026-12-14
+
+- Обновлены `nats.go` до `v1.56.0` и тестовый `nats-server/v2` до `v2.15.3`.
+  Модуль и оба примера используют `github.com/klauspost/compress v1.20.4`
+  с исправлением [GO-2026-6865](https://pkg.go.dev/vuln/GO-2026-6865) (5e5e122).
+- Обновлены `golang.org/x/net` до `v0.64.0` и `golang.org/x/crypto` до
+  `v0.60.0`. Минимальная версия Go для модуля остаётся `1.26.0` (64bdb7d).
+
 ## [0.4.1] - 2026-11-27
 
 - upd: goreportcard.com retired (5694f0d)
