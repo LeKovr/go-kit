@@ -1,8 +1,10 @@
 package config
 
 import (
+	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -112,4 +114,67 @@ func TestPrintConfigSkipsEmptyNamespaces(t *testing.T) {
 	lines = strings.Join(strings.Fields(mk), " ")
 	assert.Contains(t, lines, " APP_HOST ?= localhost")
 	assert.Contains(t, lines, " APP_HTTP_HOST ?= localhost")
+}
+
+type templateGroup struct {
+	Label string   `long:"label" env:"LABEL" default:"a|b\x60$#c" description:"x|y \x60z\x60"`
+	Tags  []string `long:"tags" env:"TAGS" env-delim:";" default:"one" default:"two" description:"Tags"`
+	Hosts []string `long:"hosts" env:"HOSTS" default:"a" default:"b" description:"Hosts"`
+}
+
+type templateConfig struct {
+	Group *templateGroup `group:"Example" namespace:"ex" env-namespace:"EX"`
+}
+
+func TestConfigTemplates(t *testing.T) {
+	var cfg *templateConfig
+	var defs []Def
+	data := captureStdout(t, func() { PrintConfig(cfg, "json") })
+	require.NoError(t, json.Unmarshal([]byte(data), &defs))
+	require.Len(t, defs, 1)
+	require.Len(t, defs[0].Group.Items, 3)
+	tags := defs[0].Group.Items[1].Item
+	require.Equal(t, "one", tags.Default)
+	require.Equal(t, []string{"one", "two"}, tags.Defaults)
+	require.Equal(t, ";", tags.EnvDelim)
+	for _, format := range []string{"md", "mk"} {
+		t.Run(format, func(t *testing.T) {
+			expected, err := os.ReadFile("testdata/config." + format)
+			require.NoError(t, err)
+			got := captureStdout(t, func() { PrintConfig(cfg, format) })
+			require.Equal(t, string(expected), got)
+		})
+	}
+}
+
+func TestFetchDefsRecursiveAndRepeatedGroups(t *testing.T) {
+	type node struct {
+		Value string `long:"value" choice:"a\"b" choice:"x" default:"a\"b"`
+		Next  *node  `group:"Next"`
+	}
+	type tree struct {
+		Left  *node `group:"Left"`
+		Right *node `group:"Right"`
+	}
+	defs := FetchDefs(tree{})
+	require.Len(t, defs, 2)
+	for _, group := range defs {
+		require.Len(t, group.Group.Items, 1)
+		item := group.Group.Items[0].Item
+		require.Equal(t, []string{`a"b`, "x"}, item.Options)
+		require.Equal(t, `a"b`, item.Default)
+	}
+}
+
+func TestMakeConfigValues(t *testing.T) {
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("make is not installed")
+	}
+	mk := captureStdout(t, func() { PrintConfig(templateConfig{}, "mk") })
+	cmd := exec.Command("make", "-s", "-f", "-", "check")
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+	cmd.Stdin = strings.NewReader(mk + "\n$(info $(EX_LABEL) / $(EX_TAGS) / $(origin EX_HOSTS))\ncheck: ; @:\n")
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	require.Equal(t, "a|b`$#c / one;two / undefined\n", string(out))
 }

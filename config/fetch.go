@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -22,6 +23,9 @@ type ItemDef struct {
 	Type    string   `json:"type"`
 	Default string   `json:"default,omitempty"`
 	Options []string `json:"options,omitempty"`
+	// Repeated defaults retain their order. Default remains the first value.
+	Defaults []string `json:"defaults,omitempty"`
+	EnvDelim string   `json:"env_delim,omitempty"`
 }
 
 // Def - атрибуты группы/параметра конфигурации.
@@ -96,7 +100,7 @@ func PrintConfigM(defs []Def, onlyEnv bool, namePrefix, envPrefix, title string)
 				fmt.Printf(HeaderFormatMD, title, np)
 				fmt.Println(TableHeaderMD)
 			} else {
-				fmt.Printf(HeaderFormatMk, title)
+				fmt.Printf(HeaderFormatMk, singleLine(title))
 			}
 		}
 		typ := def.Item.Type
@@ -110,23 +114,36 @@ func PrintConfigM(defs []Def, onlyEnv bool, namePrefix, envPrefix, title string)
 		}
 		n := joinNamespace(namePrefix, def.Name, ".")
 		e := joinNamespace(envPrefix, def.Env, "_")
-		dLabel := d
 		if onlyEnv {
-			if dLabel != "" {
-				dLabel = " " + dLabel
+			// Without env-delim go-flags would read a list as a single value.
+			if len(def.Item.Defaults) > 1 {
+				if def.Item.EnvDelim == "" {
+					fmt.Printf("# %s (%s) %s: %s\n", singleLine(def.Description), typ, e, singleLine(strings.Join(def.Item.Defaults, ", ")))
+					continue
+				}
+				d = strings.Join(def.Item.Defaults, def.Item.EnvDelim)
 			}
-			fmt.Printf(LineFormatMk, def.Description, typ, d, e, dLabel)
-		} else {
+			d = singleLine(d)
+			value := ""
 			if d != "" {
-				// TODO: strings.ReplaceAll(d, "`", "\`")
-				d = "`" + d + "`"
+				value = " " + makeValue(d)
 			}
-			if def.Env == "" {
-				e = "-"
-			}
-			de := strings.ReplaceAll(d, "\n", `\n`)
-			fmt.Printf(LineFormatMD, n, e, typ, de, def.Description)
+			fmt.Printf(LineFormatMk, singleLine(def.Description), singleLine(typ), d, e, value)
+			continue
 		}
+		if def.Env == "" {
+			e = "-"
+		}
+		if len(def.Item.Defaults) > 1 {
+			values := make([]string, len(def.Item.Defaults))
+			for i, value := range def.Item.Defaults {
+				values[i] = markdownCode(value)
+			}
+			d = strings.Join(values, ", ")
+		} else if d != "" {
+			d = markdownCode(d)
+		}
+		fmt.Printf(LineFormatMD, markdownCell(n), markdownCell(e), markdownCell(typ), d, markdownCell(def.Description))
 	}
 	for _, def := range childs {
 		// Подключаем вложенные группы
@@ -144,114 +161,130 @@ func joinNamespace(prefix, name, sep string) string {
 	return prefix + sep + name
 }
 
-// FetchDefs fetch config definitions from Config struct.
-func FetchDefs(obj any) []Def {
+func singleLine(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r", `\r`), "\n", `\n`)
+}
 
-	v := reflect.ValueOf(obj)
+func markdownCell(s string) string {
+	return strings.NewReplacer("|", `\|`, "`", "\\`").Replace(singleLine(s))
+}
 
-	// Разыменовываем указатели
-	for v.Kind() == reflect.Ptr {
-		v = v.Elem()
+func markdownCode(s string) string {
+	s = strings.ReplaceAll(singleLine(s), "|", `\|`)
+	fence := "`"
+	for strings.Contains(s, fence) {
+		fence += "`"
 	}
+	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
+		s = " " + s + " "
+	}
+	return fence + s + fence
+}
 
-	// Проверяем, что значение валидно и является структурой
-	if !v.IsValid() || v.Kind() != reflect.Struct {
+// GNU Make consumes one backslash to quote # and halves the preceding pairs.
+func makeValue(s string) string {
+	var b strings.Builder
+	slashes := 0
+	for _, c := range s {
+		switch c {
+		case '#':
+			b.WriteString(strings.Repeat(`\`, slashes+1))
+		case '$':
+			b.WriteByte('$')
+		}
+		b.WriteRune(c)
+		if c == '\\' {
+			slashes++
+		} else {
+			slashes = 0
+		}
+	}
+	if slashes != 0 {
+		b.WriteString("$()") // keep the newline from becoming a continuation
+	}
+	return b.String()
+}
+
+// FetchDefs reads tags from the type, including groups behind nil pointers.
+func FetchDefs(obj any) []Def {
+	return fetchDefs(reflect.TypeOf(obj), make(map[reflect.Type]bool))
+}
+
+func fetchDefs(t reflect.Type, path map[reflect.Type]bool) []Def {
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t == nil || t.Kind() != reflect.Struct || path[t] {
 		return nil
 	}
+	path[t] = true
+	defer delete(path, t)
 
-	t := v.Type()
-
-	rv := []Def{}
+	defs := []Def{}
 	for i := range t.NumField() {
 		field := t.Field(i)
-		fv := v.Field(i)
-		ft := field.Type
-
-		// Обрабатываем указатели на структуры
-		if ft.Kind() == reflect.Ptr {
-			ft = ft.Elem()
+		if !field.IsExported() && !field.Anonymous {
+			continue
 		}
-
 		def := fetchFields(field.Tag)
 		if def == nil {
 			continue
 		}
-		if !def.IsGroup && ft.Kind() != reflect.Struct {
-			def.Item.Type = ft.String()
-			rv = append(rv, *def)
-			continue
+		ft := field.Type
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
 		}
-
-		if fv.CanInterface() {
-			// Пропускаем nil-указатели
-			if fv.Kind() == reflect.Ptr && fv.IsNil() {
+		switch {
+		case def.IsGroup:
+			items := fetchDefs(ft, path)
+			if items == nil {
 				continue
 			}
-			if def.IsGroup {
-				def.Group = &GroupDef{Items: FetchDefs(fv.Interface())}
-				rv = append(rv, *def)
-			} else {
-				siblings := FetchDefs(fv.Interface())
-				rv = append(rv, siblings...)
-			}
+			def.Group = &GroupDef{Items: items}
+		case ft.Kind() == reflect.Struct && def.Name == "":
+			defs = append(defs, fetchDefs(ft, path)...)
+			continue
+		default:
+			def.Item.Type = ft.String()
 		}
-
+		defs = append(defs, *def)
 	}
-	return rv
+	return defs
 }
 
-// Компилируем регулярное выражение для поиска значений в choice:"..."
-var reOptions = regexp.MustCompile(`choice:"([^"]*)"`)
+// StructTag.Get only returns the first occurrence of a key.
+var repeatedTag = regexp.MustCompile(`(?:^| )(choice|default):("(?:\\.|[^"\\])*")`)
 
-// Список тегов, поддерживаемых https://github.com/jessevdk/go-flags/
-var tagFields = []string{"hidden", "env", "default", "long", "choice", "description", "group", "namespace", "env-namespace", "positional-arg-name"}
-
-// Извлечение поддерживаемых тегов
 func fetchFields(tag reflect.StructTag) *Def {
-	rv := map[string]string{}
-	for _, field := range tagFields {
-		val, ok := tag.Lookup(field)
-		if ok {
-			if field == "hidden" && val != "" {
-				return nil
-			}
-			rv[field] = val
-		}
+	if tag.Get("hidden") != "" || tag.Get("no-flag") != "" {
+		return nil
 	}
-	if rv["group"] != "" {
+	if group := tag.Get("group"); group != "" {
 		return &Def{
-			Name:        rv["namespace"],
-			Env:         rv["env-namespace"],
-			Description: rv["group"],
-			IsGroup:     true,
+			Name: tag.Get("namespace"), Env: tag.Get("env-namespace"),
+			Description: group, IsGroup: true,
 		}
 	}
-	var result []string
-	// Ищем все choice в строке
-	matches := reOptions.FindAllStringSubmatch(string(tag), -1)
-	if len(matches) > 0 {
-		// choice:"off" choice:"server" choice:"client"
-
-		// Извлекаем значения из групп
-		result = make([]string, 0, len(matches))
-		for _, match := range matches {
-			if len(match) >= 2 { // Проверяем наличие группы
-				result = append(result, match[1])
-			}
+	item := &ItemDef{Default: tag.Get("default")}
+	var defaults []string
+	for _, match := range repeatedTag.FindAllStringSubmatch(string(tag), -1) {
+		value, err := strconv.Unquote(match[2])
+		if err != nil {
+			continue
+		}
+		if match[1] == "choice" {
+			item.Options = append(item.Options, value)
+		} else {
+			defaults = append(defaults, value)
 		}
 	}
-
-	def := Def{
-		Name:        rv["long"],
-		Env:         rv["env"],
-		Description: rv["description"],
-		Item: &ItemDef{
-			Default: rv["default"],
-			Options: result,
-		},
+	if len(defaults) > 1 {
+		item.Defaults = defaults
+		item.EnvDelim = tag.Get("env-delim")
 	}
-	if def.Name == "" {
-		def.Name = rv["positional-arg-name"]
+	name := tag.Get("long")
+	if name == "" {
+		name = tag.Get("positional-arg-name")
 	}
-	return &def
+	return &Def{Name: name, Env: tag.Get("env"), Description: tag.Get("description"), Item: item}
 }
