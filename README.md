@@ -42,6 +42,26 @@ Set of usefull golang packages
 
 Запуск и проверка (общие для всех трёх): `go run`, `curl /health`, `grpc_health_probe`, OTel-флаги — описаны в [example/README.md](example/README.md).
 
+## Проверка проекта
+
+Запустите `make check` из корня репозитория. Список модулей и рекомендуемая
+версия Go берутся из [go.work](go.work). Для тестов, `vet` и `govulncheck`
+проверяются как общее рабочее пространство, так и каждый модуль отдельно
+с `GOWORK=off`.
+
+| Команда | Проверка |
+|---|---|
+| `make test` | Тесты всех модулей |
+| `make race` | Тесты с детектором гонок. Нужны CGO и компилятор C |
+| `make vet` | Статический анализ Go |
+| `make vuln` | Проверка через `govulncheck` с доступом к базе Go |
+| `make tidy-check` | Сравнение `go.mod` и `go.sum` с результатом `go mod tidy -diff` без записи |
+
+Для сквозного теста HTTP → gRPC → NATS → PostgreSQL укажите в
+`PGX_TEST_DSN` адрес тестовой базы PostgreSQL. Без этой переменной
+`TestCalculationFlow` пропускается. В GitHub Actions база запускается
+автоматически в отдельном контейнере.
+
 ## Лицензия
 
 Copyright (c) 2022 Aleksei Kovrizhkin <lekovr+gokit@gmail.com>
