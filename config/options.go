@@ -2,9 +2,10 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
-	"log/slog"
 	"os"
+	"path/filepath"
 )
 
 var (
@@ -101,29 +102,27 @@ func ProcessOptions(cfg any) error {
 	return nil
 }
 
-const errStrClose = "failed to close file"
-
-// SaveJSON сохраняет данные в файл в формате JSON.
+// SaveJSON заменяет файл только после успешной записи и закрытия временного
+// файла в том же каталоге. Новый файл создаётся с правами 0600 до применения umask.
 func SaveJSON(fileName string, data any) error {
-	file, err := os.Create(fileName) //nolint:gosec
-	if err != nil {
-		return fmt.Errorf("failed to create file %s: %w", fileName, err)
-	}
-
-	defer func() {
-		if err := file.Close(); err != nil {
-			slog.Warn(errStrClose, "file", fileName, "err", err)
-		}
-	}()
-
 	val, err := json.MarshalIndent(data, "", "    ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal JSON: %w", err)
 	}
 
-	_, err = file.Write(val)
+	file, err := os.CreateTemp(filepath.Dir(fileName), ".config-*.tmp")
 	if err != nil {
-		return fmt.Errorf("failed to write to file %s: %w", fileName, err)
+		return fmt.Errorf("failed to create temporary file for %s: %w", fileName, err)
+	}
+
+	_, writeErr := file.Write(val)
+	err = errors.Join(writeErr, file.Close())
+	if err == nil {
+		err = os.Rename(file.Name(), fileName)
+	}
+	if err != nil {
+		removeErr := os.Remove(file.Name())
+		return fmt.Errorf("failed to save JSON to %s: %w", fileName, errors.Join(err, removeErr))
 	}
 
 	return nil
