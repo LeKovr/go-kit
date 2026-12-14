@@ -1,8 +1,10 @@
 # Changelog
 
-## [Unreleased] - 2026-12-14
+## [0.2.0] - 2026-12-14
 
-- fix(server/http): сохранять первый итоговый статус ответа при включённом ETag (a85792f)
+- При включённом ETag первый `Write` фиксирует статус 200, если обработчик ещё не задал итоговый статус (d0ed876).
+- Добавлен метод `WithTLSConfig` для настройки HTTPS и mTLS через `*tls.Config`.
+  Удалены поле `TLSConfig.NoCheckCertificate` и флаг `--http.tls.no-check` (ea5ed47).
 
 ## [0.1.1] - 2026-11-27
 
