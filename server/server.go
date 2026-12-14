@@ -152,18 +152,15 @@ func (srv *Service) Run(ctx context.Context, workers ...Worker) error {
 	return errors.Join(append(errs, deadlineErr)...)
 }
 
-// IsExpectedShutdown returns true if err is a normal shutdown error
-// (context cancellation, closed listener, server already stopped).
+// IsExpectedShutdown reports whether err is nil or every leaf of the error
+// tree indicates cancellation, a closed listener or a stopped server.
 func IsExpectedShutdown(err error) bool {
 	if err == nil {
 		return true
 	}
 
-	// Check joined errors (errors.Join).
-	type unwrapper interface {
-		Unwrap() []error
-	}
-	if u, ok := err.(unwrapper); ok {
+	// Check branches before errors.Is, which succeeds on any matching leaf.
+	if u, ok := err.(interface{ Unwrap() []error }); ok {
 		for _, e := range u.Unwrap() {
 			if !IsExpectedShutdown(e) {
 				return false
@@ -171,35 +168,18 @@ func IsExpectedShutdown(err error) bool {
 		}
 		return true
 	}
-
-	// Walk the error chain.
-	for {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return true
-		}
-
-		if errors.Is(err, net.ErrClosed) || errors.Is(err, http.ErrServerClosed) {
-			return true
-		}
-
-		// grpc.ErrServerStopped is not exported as a sentinel, check by string.
-		if strings.Contains(err.Error(), "gRPC serve: server stopped") {
-			return true
-		}
-
-		// cmux errors.
-		if strings.Contains(err.Error(), "use of closed network connection") {
-			return true
-		}
-
-		// Unwrap and continue.
-		if unwrapped := errors.Unwrap(err); unwrapped != nil {
-			err = unwrapped
-			continue
-		}
-
-		break
+	if cause := errors.Unwrap(err); cause != nil {
+		return IsExpectedShutdown(cause)
 	}
 
-	return false
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, net.ErrClosed) || errors.Is(err, http.ErrServerClosed) {
+		return true
+	}
+
+	// Keep compatibility with gRPC and cmux without importing either module.
+	msg := err.Error()
+	return msg == "grpc: the server has been stopped" ||
+		strings.Contains(msg, "gRPC serve: server stopped") ||
+		strings.Contains(msg, "use of closed network connection")
 }
