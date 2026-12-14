@@ -1,6 +1,7 @@
 package slogger
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"log/slog"
@@ -10,7 +11,6 @@ import (
 
 	"github.com/lmittmann/tint"
 	"github.com/mattn/go-isatty"
-
 	slogotel "github.com/remychantenay/slog-otel"
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 )
@@ -26,125 +26,84 @@ type Config struct {
 // TimeDisableKey removes time from the output.
 const TimeDisableKey = " "
 
-// LogLevel controls the default logger installed by Setup.
+// LogLevel controls the logger installed by Setup.
 var LogLevel = new(slog.LevelVar)
 
-func (cfg Config) level() slog.Level {
-	if cfg.Debug {
+var setupMu sync.Mutex
+var closeDestination = noop
+
+func noop() error { return nil }
+
+func logLevel(debug bool) slog.Level {
+	if debug {
 		return slog.LevelDebug
 	}
 	return slog.LevelInfo
 }
 
-// New creates an independent logger with a fixed level. It leaves slog.Default
-// and LogLevel unchanged. Call the returned function when logging is finished.
-// It closes only a file opened from cfg.Destination and is safe to call repeatedly.
+// New creates an independent logger. Its cleanup function closes only files
+// opened by New and is safe to call repeatedly.
 func New(cfg Config, out io.Writer) (*slog.Logger, func() error, error) {
-	out, file, err := openOutput(cfg, out)
-	if err != nil {
-		return nil, nil, err
-	}
-	closeLog := func() error { return nil }
-	if file != nil {
-		closeLog = sync.OnceValue(file.Close)
-	}
-	return newLogger(cfg, out, cfg.level()), closeLog, nil
+	return cfg.open(out, nil)
 }
 
-// Only Setup and Close manage the process-wide destination.
-var (
-	setupMu          sync.Mutex
-	closeDestination func() error
-)
-
-// Setup installs the default logger. A successful replacement closes the
-// previous file opened by Setup. An open error leaves the old logger intact.
+// Setup replaces the default logger and closes its previous file.
+// If opening the destination fails, the current logger and level stay unchanged.
 func Setup(cfg Config, out io.Writer) error {
 	setupMu.Lock()
 	defer setupMu.Unlock()
 
-	out, file, err := openOutput(cfg, out)
+	logger, closeLog, err := cfg.open(out, LogLevel)
 	if err != nil {
 		return err
 	}
-	logger := newLogger(cfg, out, LogLevel)
-	LogLevel.Set(cfg.level())
+	LogLevel.Set(logLevel(cfg.Debug))
 	slog.SetDefault(logger)
-
 	previous := closeDestination
-	closeDestination = nil
-	if file != nil {
-		closeDestination = func() error {
-			if slog.Default() == logger {
-				slog.SetDefault(newLogger(cfg, os.Stderr, LogLevel))
-			}
-			return file.Close()
-		}
-	}
-	if previous != nil {
-		return previous()
-	}
-	return nil
+	closeDestination = closeLog
+	return previous()
 }
 
-// Close closes the file opened by Setup, if any. If that logger is still
-// the default, future calls through slog.Default write to stderr.
+// Close closes the file opened by Setup and redirects its default logger to stderr.
 func Close() error {
 	setupMu.Lock()
 	defer setupMu.Unlock()
-	if closeDestination == nil {
-		return nil
-	}
-	closeFile := closeDestination
-	closeDestination = nil
-	return closeFile()
+	closeLog := closeDestination
+	closeDestination = noop
+	return closeLog()
 }
 
-// A non-nil file belongs to the package. A supplied writer belongs to the caller.
-func openOutput(cfg Config, out io.Writer) (io.Writer, *os.File, error) {
-	if out != nil {
-		return out, nil, nil
-	}
-	if cfg.Destination == "" {
-		return os.Stderr, nil, nil
+func (cfg Config) open(out io.Writer, shared slog.Leveler) (*slog.Logger, func() error, error) {
+	level := cmp.Or[slog.Leveler](shared, logLevel(cfg.Debug))
+	if out != nil || cfg.Destination == "" {
+		return cfg.logger(cmp.Or[io.Writer](out, os.Stderr), level), noop, nil
 	}
 	file, err := os.OpenFile(cfg.Destination, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0644)
-	return file, file, err
+	if err != nil {
+		return nil, nil, err
+	}
+	logger := cfg.logger(file, level)
+	return logger, sync.OnceValue(func() error {
+		if shared != nil && slog.Default() == logger {
+			slog.SetDefault(cfg.logger(os.Stderr, LogLevel))
+		}
+		return file.Close()
+	}), nil
 }
 
-func newLogger(cfg Config, out io.Writer, level slog.Leveler) *slog.Logger {
-	useText := cfg.Format == "text" || cfg.Format != "json" && cfg.Debug
-	replaceAttr := func(groups []string, a slog.Attr) slog.Attr {
-		if len(groups) != 0 {
-			return a
-		}
-		switch a.Key {
-		case slog.TimeKey:
-			if a.Value.Kind() == slog.KindTime {
-				if cfg.TimeFormat == TimeDisableKey {
-					return slog.Attr{}
-				}
-				if useText && cfg.TimeFormat != "" {
-					return slog.String(a.Key, a.Value.Time().Format(cfg.TimeFormat))
-				}
-			}
-		case slog.SourceKey:
-			if src, ok := a.Value.Any().(*slog.Source); ok && src != nil && src.File != "" {
-				short := *src
-				short.File = path.Base(src.File)
-				return slog.Any(a.Key, &short)
-			}
-		}
-		return a
+func (cfg Config) logger(out io.Writer, level slog.Leveler) *slog.Logger {
+	text := cfg.Format == "text" || cfg.Format != "json" && cfg.Debug
+	if !text && cfg.TimeFormat != TimeDisableKey {
+		cfg.TimeFormat = "" // Keep slog's native JSON timestamps.
 	}
-	opts := &slog.HandlerOptions{Level: level, AddSource: useText, ReplaceAttr: replaceAttr}
+	opts := &slog.HandlerOptions{Level: level, AddSource: text, ReplaceAttr: cfg.replaceAttr}
 	var handler slog.Handler
-	if !useText {
+	if !text {
 		handler = slog.NewJSONHandler(out, opts)
 	} else if f, ok := out.(*os.File); ok && isatty.IsTerminal(f.Fd()) {
 		terminal := &tint.Options{AddSource: true, Level: level, TimeFormat: cfg.TimeFormat}
 		if cfg.TimeFormat == TimeDisableKey {
-			terminal.ReplaceAttr = replaceAttr
+			terminal.ReplaceAttr = cfg.replaceAttr
 		}
 		handler = tint.NewHandler(out, terminal)
 	} else {
@@ -153,15 +112,34 @@ func newLogger(cfg Config, out io.Writer, level slog.Leveler) *slog.Logger {
 	return slog.New(slogotel.OtelHandler{Next: handler})
 }
 
-// WithScope returns a logger with a static OpenTelemetry instrumentation scope name.
-func WithScope(base *slog.Logger, name string) *slog.Logger {
-	if base == nil {
-		base = slog.Default()
+func (cfg Config) replaceAttr(groups []string, a slog.Attr) slog.Attr {
+	if len(groups) > 0 {
+		return a
 	}
+	switch {
+	case a.Key == slog.TimeKey && a.Value.Kind() == slog.KindTime:
+		if cfg.TimeFormat == TimeDisableKey {
+			return slog.Attr{}
+		}
+		if cfg.TimeFormat != "" {
+			return slog.String(a.Key, a.Value.Time().Format(cfg.TimeFormat))
+		}
+	case a.Key == slog.SourceKey:
+		if src, ok := a.Value.Any().(*slog.Source); ok && src != nil && src.File != "" {
+			short := *src
+			short.File = path.Base(src.File)
+			return slog.Any(a.Key, &short)
+		}
+	}
+	return a
+}
+
+// WithScope adds a static OpenTelemetry scope to base or the default logger.
+func WithScope(base *slog.Logger, name string) *slog.Logger {
+	base = cmp.Or(base, slog.Default())
 	if name == "" {
 		return base
 	}
-
 	return base.With(slog.String(string(semconv.OTelScopeNameKey), name))
 }
 
@@ -174,33 +152,22 @@ func ErrAttr(err error) slog.Attr {
 }
 
 // LogLevelSet updates the application log level.
-func LogLevelSet(lvl slog.Level) {
-	LogLevel.Set(lvl)
-}
+func LogLevelSet(lvl slog.Level) { LogLevel.Set(lvl) }
 
-// LogLevelSwitch switches the application log level between Debug and Info.
-func LogLevelSwitch() {
-	if LogLevel.Level() <= slog.LevelDebug {
-		LogLevel.Set(slog.LevelInfo)
-	} else {
-		LogLevel.Set(slog.LevelDebug)
-	}
-}
+// LogLevelSwitch toggles debug logging.
+func LogLevelSwitch() { LogLevel.Set(logLevel(LogLevel.Level() > slog.LevelDebug)) }
 
-type contextKey string
+type loggerKey struct{}
 
-const loggerKey contextKey = "logger"
-
-// NewContext returns a new context with the provided logger.
+// NewContext returns a context with the provided logger.
 func NewContext(ctx context.Context, logger *slog.Logger) context.Context {
-	return context.WithValue(ctx, loggerKey, logger)
+	return context.WithValue(ctx, loggerKey{}, logger)
 }
 
-// FromContext returns the logger from the provided context. If no logger it returns the default logger.
+// FromContext returns the context logger or the default logger.
 func FromContext(ctx context.Context) *slog.Logger {
-	if logger, ok := ctx.Value(loggerKey).(*slog.Logger); ok {
+	if logger, ok := ctx.Value(loggerKey{}).(*slog.Logger); ok {
 		return logger
 	}
-
 	return slog.Default()
 }
