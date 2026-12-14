@@ -98,12 +98,6 @@ func PrintConfigM(defs []Def, onlyEnv bool, namePrefix, envPrefix, title string)
 			} else {
 				fmt.Printf(HeaderFormatMk, title)
 			}
-			if namePrefix != "" {
-				namePrefix = namePrefix + "."
-			}
-			if envPrefix != "" {
-				envPrefix = envPrefix + "_"
-			}
 		}
 		typ := def.Item.Type
 		d := def.Item.Default
@@ -114,8 +108,8 @@ func PrintConfigM(defs []Def, onlyEnv bool, namePrefix, envPrefix, title string)
 			// у bool по умолчанию - false
 			d = "false"
 		}
-		n := namePrefix + def.Name
-		e := envPrefix + def.Env
+		n := joinNamespace(namePrefix, def.Name, ".")
+		e := joinNamespace(envPrefix, def.Env, "_")
 		dLabel := d
 		if onlyEnv {
 			if dLabel != "" {
@@ -136,10 +130,18 @@ func PrintConfigM(defs []Def, onlyEnv bool, namePrefix, envPrefix, title string)
 	}
 	for _, def := range childs {
 		// Подключаем вложенные группы
-		np := namePrefix + def.Name
-		ep := envPrefix + def.Env
+		np := joinNamespace(namePrefix, def.Name, ".")
+		ep := joinNamespace(envPrefix, def.Env, "_")
 		PrintConfigM(def.Group.Items, onlyEnv, np, ep, def.Description)
 	}
+}
+
+// Группа без собственного namespace наследует префикс родителя.
+func joinNamespace(prefix, name, sep string) string {
+	if prefix == "" || name == "" {
+		return prefix + name
+	}
+	return prefix + sep + name
 }
 
 // FetchDefs fetch config definitions from Config struct.

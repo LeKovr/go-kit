@@ -3,6 +3,7 @@ package config
 import (
 	"io"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -63,4 +64,52 @@ func TestPrintConfigMOnlyEnvIncludesGroupWithoutEnvNamespace(t *testing.T) {
 	// Параметры без ENV в mk-формате по-прежнему пропускаются (вместе с заголовком группы).
 	assert.NotContains(t, out, "GitInfo Options")
 	assert.NotContains(t, out, "gitinfo.json")
+}
+
+func TestPrintConfigNestedNamespaces(t *testing.T) {
+	type database struct {
+		Port int `long:"port" env:"PORT" default:"5432"`
+	}
+	type app struct {
+		DB database `group:"Database" namespace:"db" env-namespace:"DB"`
+	}
+	type config struct {
+		App app `group:"Application" namespace:"app" env-namespace:"APP"`
+	}
+
+	t.Setenv("APP_DB_PORT", "6543")
+	var cfg config
+	require.NoError(t, Open(&cfg, "--"))
+	require.Equal(t, 6543, cfg.App.DB.Port)
+	require.NoError(t, Open(&cfg, "--app.db.port=1111"))
+	require.Equal(t, 1111, cfg.App.DB.Port)
+
+	md := captureStdout(t, func() { PrintConfig(cfg, "md") })
+	assert.Contains(t, md, "### Database {#app.db}")
+	assert.Contains(t, strings.Join(strings.Fields(md), " "), "| app.db.port | APP_DB_PORT |")
+	mk := captureStdout(t, func() { PrintConfig(cfg, "mk") })
+	assert.Contains(t, strings.Join(strings.Fields(mk), " "), "APP_DB_PORT ?= 5432")
+}
+
+func TestPrintConfigSkipsEmptyNamespaces(t *testing.T) {
+	type options struct {
+		Host string `long:"host" env:"HOST" default:"localhost"`
+	}
+	type app struct {
+		Mode string  `long:"mode" env:"MODE"`
+		DB   options `group:"Database" namespace:"db"`
+		HTTP options `group:"HTTP" env-namespace:"HTTP"`
+	}
+	type config struct {
+		App app `group:"Application" namespace:"app" env-namespace:"APP"`
+	}
+
+	md := captureStdout(t, func() { PrintConfig(config{}, "md") })
+	lines := strings.Join(strings.Fields(md), " ")
+	assert.Contains(t, lines, "| app.db.host | APP_HOST |")
+	assert.Contains(t, lines, "| app.host | APP_HTTP_HOST |")
+	mk := captureStdout(t, func() { PrintConfig(config{}, "mk") })
+	lines = strings.Join(strings.Fields(mk), " ")
+	assert.Contains(t, lines, " APP_HOST ?= localhost")
+	assert.Contains(t, lines, " APP_HTTP_HOST ?= localhost")
 }

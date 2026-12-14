@@ -105,6 +105,10 @@ Help Options:
 * mk - Makefile, для генерации первичных значений `.env`
 * json - JSON, для внешних систем поддержки конфигураций
 
+В форматах `md` и `mk` генератор учитывает все непустые `namespace` и
+`env-namespace` по пути к параметру. Например, для групп `app` и `db`
+с префиксами ENV `APP` и `DB` параметр `port` с тегом `env:"PORT"`
+получает имя `--app.db.port` и переменную окружения `APP_DB_PORT`.
 
 ## Почему github.com/jessevdk/go-flags ?
 
