@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.5] - 2026-12-14
+
+- fix: config_gen=mk терял группы без env-namespace вместе с их ENV-параметрами
+
 ## [0.6.4] - 2026-11-27
 
 - upd: goreportcard.com retired (5694f0d)

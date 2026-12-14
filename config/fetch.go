@@ -76,12 +76,13 @@ func PrintConfigM(defs []Def, onlyEnv bool, namePrefix, envPrefix, title string)
 	var fieldsFound bool
 	childs := []Def{}
 	for _, def := range defs {
-		if onlyEnv && def.Env == "" {
+		if def.IsGroup {
+			// Вложенные группы подключим позже (рекурсивно), в т.ч. без env-namespace
+			childs = append(childs, def)
 			continue
 		}
-		if def.IsGroup {
-			// Вложенные группы подключим позже
-			childs = append(childs, def)
+		if onlyEnv && def.Env == "" {
+			// В Makefile-формате выводим только параметры с ENV
 			continue
 		}
 		if !fieldsFound {
