@@ -20,12 +20,12 @@ import (
 const DefaultETagMaxBodyBytes = 1 << 20
 
 type etagResponseWriter struct {
-	w            http.ResponseWriter
-	maxBodyBytes int
-	status       int
-	wroteHeader  bool
-	passthrough  bool
-	body         bytes.Buffer
+	w              http.ResponseWriter
+	maxBodyBytes   int
+	status         int // First final status, including the implicit 200 from Write.
+	explicitHeader bool
+	passthrough    bool
+	body           bytes.Buffer
 }
 
 func withETag(next http.Handler, maxBodyBytes int) http.Handler {
@@ -84,19 +84,21 @@ func withETag(next http.Handler, maxBodyBytes int) http.Handler {
 
 func (ew *etagResponseWriter) writeHeader(next httpsnoop.WriteHeaderFunc) httpsnoop.WriteHeaderFunc {
 	return func(code int) {
-		if code >= 100 && code < 200 {
-			next(code)
-			return
-		}
 		if ew.passthrough {
 			next(code)
 			return
 		}
-		if ew.wroteHeader {
+		if ew.status != 0 {
+			return
+		}
+		if code >= 100 && code < 200 {
+			// Only 101 ends the HTTP exchange and switches protocols.
+			ew.passthrough = code == http.StatusSwitchingProtocols
+			next(code)
 			return
 		}
 		ew.status = code
-		ew.wroteHeader = true
+		ew.explicitHeader = true
 	}
 }
 
@@ -131,7 +133,7 @@ func (ew *etagResponseWriter) startPassthrough(commitEmpty bool) error {
 	}
 	ew.passthrough = true
 
-	if ew.wroteHeader {
+	if ew.explicitHeader {
 		ew.w.WriteHeader(ew.status)
 	} else if ew.body.Len() == 0 && commitEmpty {
 		ew.w.WriteHeader(http.StatusOK)
@@ -168,7 +170,7 @@ func (ew *etagResponseWriter) finish(r *http.Request) error {
 		}
 	}
 
-	if ew.wroteHeader {
+	if ew.explicitHeader {
 		ew.w.WriteHeader(ew.status)
 	}
 	if len(body) == 0 {
