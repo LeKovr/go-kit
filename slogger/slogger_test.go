@@ -2,6 +2,7 @@ package slogger_test
 
 import (
 	"log/slog"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -11,19 +12,20 @@ import (
 )
 
 func TestSetup(t *testing.T) {
-	want := `level=WARN source=slogger_test.go:42 msg=sample format=auto debug=true
-level=INFO source=slogger_test.go:43 msg="info string"
-level=DEBUG source=slogger_test.go:44 msg="debug string"
-level=WARN source=slogger_test.go:42 msg=sample format=text debug=true
-level=INFO source=slogger_test.go:43 msg="info string"
-level=DEBUG source=slogger_test.go:44 msg="debug string"
+	restoreDefaults(t)
+	want := `level=WARN source=slogger_test.go:LINE msg=sample format=auto debug=true
+level=INFO source=slogger_test.go:LINE msg="info string"
+level=DEBUG source=slogger_test.go:LINE msg="debug string"
+level=WARN source=slogger_test.go:LINE msg=sample format=text debug=true
+level=INFO source=slogger_test.go:LINE msg="info string"
+level=DEBUG source=slogger_test.go:LINE msg="debug string"
 {"level":"WARN","msg":"sample","format":"json","debug":true}
 {"level":"INFO","msg":"info string"}
 {"level":"DEBUG","msg":"debug string"}
 {"level":"WARN","msg":"sample","format":"auto","debug":false}
 {"level":"INFO","msg":"info string"}
-level=WARN source=slogger_test.go:42 msg=sample format=text debug=false
-level=INFO source=slogger_test.go:43 msg="info string"
+level=WARN source=slogger_test.go:LINE msg=sample format=text debug=false
+level=INFO source=slogger_test.go:LINE msg="info string"
 {"level":"WARN","msg":"sample","format":"json","debug":false}
 {"level":"INFO","msg":"info string"}
 `
@@ -31,31 +33,28 @@ level=INFO source=slogger_test.go:43 msg="info string"
 	debugLevels := []bool{true, false}
 	var b strings.Builder
 	cfg := slogger.Config{TimeFormat: slogger.TimeDisableKey}
-	//	out := os.Stdout
-	out := &b
 	for _, level := range debugLevels {
 		cfg.Debug = level
 		for _, format := range formats {
 			cfg.Format = format
-			err := slogger.Setup(cfg, out)
+			err := slogger.Setup(cfg, &b)
 			ass.NoError(t, err)
 			slog.Warn("sample", "format", format, "debug", level)
 			slog.Info("info string")
 			slog.Debug("debug string")
 		}
 	}
-	t.Log(b.String())
-	ass.Equal(t, want, b.String())
+	source := regexp.MustCompile(`slogger_test\.go:[1-9][0-9]*`)
+	ass.Equal(t, want, source.ReplaceAllString(b.String(), "slogger_test.go:LINE"))
 }
 
 func TestSwitch(t *testing.T) {
+	restoreDefaults(t)
 	want := `{"level":"DEBUG","msg":"debug","id":2}
 `
 	var b strings.Builder
 	cfg := slogger.Config{TimeFormat: slogger.TimeDisableKey}
-	//	out := os.Stdout
-	out := &b
-	err := slogger.Setup(cfg, out)
+	err := slogger.Setup(cfg, &b)
 	ass.NoError(t, err)
 	for i := 0; i < 3; i++ {
 		slog.Debug("debug", "id", i+1)
@@ -89,12 +88,7 @@ func TestWithScope(t *testing.T) {
 
 func setupScope(t *testing.T) *strings.Builder {
 	t.Helper()
-	previousLogger := slog.Default()
-	previousLevel := slogger.LogLevel.Level()
-	t.Cleanup(func() {
-		slog.SetDefault(previousLogger)
-		slogger.LogLevelSet(previousLevel)
-	})
+	restoreDefaults(t)
 
 	out := new(strings.Builder)
 	err := slogger.Setup(slogger.Config{
