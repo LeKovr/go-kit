@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased] - 2026-12-14
+
+- fix(server): учитывать все вложенные ошибки в IsExpectedShutdown (67e5689)
+
 ## [0.18.0] - 2026-11-27
 
 - add: IsExpectedShutdown (6012f88)

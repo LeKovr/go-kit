@@ -1,8 +1,15 @@
 # Changelog
 
+## [Unreleased] - 2026-12-14
+
+- fix(config): атомарно заменять JSON-файл с правами 0600 в SaveJSON (b8ad0fc)
+- fix(config): применять теги default в Defaults без чтения окружения (7154b05)
+- fix(config): правильно разделять имена вложенных параметров в Markdown и Makefile (3315825)
+- upd: go mod tidy (eb35bfe)
+
 ## [0.6.5] - 2026-12-14
 
-- fix: config_gen=mk терял группы без env-namespace вместе с их ENV-параметрами
+- fix: config_gen=mk терял группы без env-namespace вместе с их ENV-параметрами (1abcb3c)
 
 ## [0.6.4] - 2026-11-27
 

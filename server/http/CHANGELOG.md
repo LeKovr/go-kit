@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased] - 2026-12-14
+
+- fix(server/http): сохранять первый итоговый статус ответа при включённом ETag (a85792f)
+
 ## [0.1.1] - 2026-11-27
 
 - upd: goreportcard.com retired (5694f0d)
