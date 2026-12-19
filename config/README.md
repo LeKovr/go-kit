@@ -15,56 +15,46 @@
 
 ## Использование
 
-```golang
-package main
+В минимальном примере [main.go](example/main.go) передаёт контекст и функцию
+выхода в `Run`. Остальной код находится в [app.go](example/app.go).
 
-import (
-	"os"
-
-	"github.com/LeKovr/go-kit/config"
-)
-
-// Config holds all config vars.
-type Config struct {
-	config.EnableShowVersion
-	config.EnableConfigDefGen
-	config.EnableConfigDump
-
-	// ... other config options ...
+```go
+func Run(ctx context.Context, exitFunc func(int)) {
+	config.Close(run(ctx, os.Args[1:]), exitFunc)
 }
 
-const (
-	// Application name
-	application = "myapp"
-)
-
-var (
-	// App version, actual value will be set at build time.
-	version = "0.0-dev"
-
-	// Repository address, actual value will be set at build time.
-	repo = "repo.git"
-)
-
-func main() {
-
+func run(ctx context.Context, args []string) error {
 	config.SetApplicationVersion(application, version)
 	var cfg Config
-	err := config.Open(&cfg)
-
-	defer func() {
-		config.Close(err, os.Exit)
-	}()
-
-	if err != nil {
-		return
+	if err := config.Open(&cfg, args...); err != nil {
+		return err
 	}
 
-	// Do other application work ..
+	// Здесь выполняется работа приложения.
+	return ctx.Err()
 }
-
 ```
-См. Также: [example/main.go](example/main.go)
+
+`config.Open(&cfg)` и `config.Open(&cfg, args...)` при `args == nil` читают
+флаги из `os.Args[1:]`. Явный пустой список `config.Open(&cfg, []string{}...)`
+отключает чтение флагов процесса. Переменные окружения учитываются в обоих случаях.
+
+Освобождайте ресурсы через `defer` внутри `run`. При необходимости добавляйте
+ошибки завершения к именованному результату через `errors.Join`.
+Вызывайте `config.Close` после возврата из `run`. Отложенный вызов
+`config.Close` с `os.Exit` может скрыть панику.
+
+`config.ExitCode(err)` возвращает код без записи в лог и завершения процесса.
+`config.Close(err, exitFunc)` дополнительно сообщает о необработанных ошибках
+и вызывает `exitFunc` один раз. Для объединённых ошибок приоритет у первой
+подходящей строки таблицы.
+
+| Результат | Код |
+|---|---|
+| Ошибка приложения или `ErrPrinted` | `ExitError` (1) |
+| Ошибка разбора аргументов `ErrBadArgsContainer` | `ExitBadArgs` (2) |
+| Запрос справки `ErrHelpRequest` | `ExitHelp` (3) |
+| `nil`, `ErrVersion` или `ErrConfGen` | `ExitNormal` (0) |
 
 ## Функционал
 

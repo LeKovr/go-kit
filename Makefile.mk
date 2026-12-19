@@ -3,6 +3,7 @@
 GO          ?= go
 
 SOURCE_DIRS ?= ./...
+TEST_TAGS   ?= test
 
 GOLANGCI_IMAGE ?= registry.gitflic.ru/project/dcape/gocilint/gocilint:v2.15.0
 
@@ -39,7 +40,7 @@ test: clean coverage.out
 
 coverage.out: $(SOURCES)
 	@echo "*** $@ ***" ; \
-	$(GO) test -tags $(TEST_TAGS)$(TEST_TAGS_MORE) -covermode=atomic -coverprofile=$@ ./...
+	$(GO) test -tags="$(strip $(TEST_TAGS) $(TEST_TAGS_MORE))" -covermode=atomic -coverprofile=$@ ./...
 
 ## show package coverage in html
 cov-html: coverage.html
