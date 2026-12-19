@@ -1,8 +1,10 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"testing"
 
@@ -40,18 +42,21 @@ func TestOpen(t *testing.T) {
 	}
 }
 
-func TestOpenOsArgs(t *testing.T) {
-	// Save original args
-	a := os.Args
+func TestOpenArgs(t *testing.T) {
+	original := os.Args
+	t.Cleanup(func() { os.Args = original })
+	os.Args = []string{"app", "--var=1"}
+	t.Setenv("CONFIG_TEST_VAR", "2")
 
-	os.Args = append([]string{a[0]}, "--var", "1")
-	cfg := &MyConfig{}
-	err := Open(cfg)
-	assert.NoError(t, err)
-	assert.Equal(t, 1, cfg.MyVar, "got os.Args")
+	type options struct {
+		Value int `long:"var" env:"CONFIG_TEST_VAR"`
+	}
+	var fromProcess, explicit options
+	assert.NoError(t, Open(&fromProcess))
+	assert.Equal(t, 1, fromProcess.Value)
 
-	// Restore original args
-	os.Args = a
+	assert.NoError(t, Open(&explicit, []string{}...))
+	assert.Equal(t, 2, explicit.Value, "empty arguments should still read ENV")
 }
 
 func TestEnvBool(t *testing.T) {
@@ -88,26 +93,60 @@ func TestEnvBool(t *testing.T) {
 
 }
 
+type printedError struct{ error }
+
+func (e printedError) Unwrap() error        { return e.error }
+func (e printedError) Is(target error) bool { return target == ErrPrinted }
+
+type emptyGroup struct{ error }
+
+func (emptyGroup) Unwrap() []error { return nil }
+
 func TestClose(t *testing.T) {
-	extErr := errors.New("external error")
-	tests := []struct {
-		name string
-		err  error
-		code int
+	var log bytes.Buffer
+	original := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(original) })
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+
+	failure := errors.New("shutdown failed")
+	badArgs := ErrBadArgsContainer{errors.New("bad arguments")}
+	for _, tt := range []struct {
+		name   string
+		err    error
+		code   int
+		report bool
 	}{
-		{"Normal", nil, ExitNormal},
-		{"Normal", ErrVersion, ExitNormal},
-		{"External error", ErrBadArgsContainer{extErr}, ExitBadArgs},
-		{"Help request", ErrHelpRequest, ExitHelp},
-		{"Error printed", ErrPrinted, ExitError},
-		{"Error unknown", extErr, ExitError},
-	}
-	for _, tt := range tests {
-		var c int
-		Close(tt.err, func(code int) { c = code })
-		if c != tt.code {
-			t.Errorf("'%s' failed: expected %d, actual %d", tt.name, tt.code, c)
-		}
+		{"success", nil, ExitNormal, false},
+		{"version", ErrVersion, ExitNormal, false},
+		{"generated", ErrConfGen, ExitNormal, false},
+		{"wrapped bad arguments", fmt.Errorf("parse: %w", badArgs), ExitBadArgs, false},
+		{"help", ErrHelpRequest, ExitHelp, false},
+		{"printed", ErrPrinted, ExitError, false},
+		{"failure", failure, ExitError, true},
+		{"empty group", emptyGroup{failure}, ExitError, true},
+		{"custom printed wrapper", printedError{failure}, ExitError, false},
+		{"version and failure", errors.Join(ErrVersion, failure), ExitError, true},
+		{"failure and help", errors.Join(failure, ErrHelpRequest), ExitError, true},
+		{"printed and failure", errors.Join(ErrPrinted, failure), ExitError, true},
+		{"nested", fmt.Errorf("run: %w", errors.Join(ErrConfGen, errors.Join(badArgs, failure))), ExitError, true},
+		{"multiple wraps", fmt.Errorf("%w: %w", ErrHelpRequest, badArgs), ExitBadArgs, false},
+		{"help and version", errors.Join(ErrHelpRequest, ErrVersion), ExitHelp, false},
+		{"version and generated", errors.Join(ErrVersion, ErrConfGen), ExitNormal, false},
+		{"printed and help", errors.Join(ErrPrinted, ErrHelpRequest), ExitError, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			log.Reset()
+			assert.Equal(t, tt.code, ExitCode(tt.err))
+			assert.Empty(t, log.String(), "ExitCode must not log")
+			var codes []int
+			Close(tt.err, func(code int) { codes = append(codes, code) })
+			assert.Equal(t, []int{tt.code}, codes)
+			if tt.report {
+				assert.Contains(t, log.String(), failure.Error())
+			} else {
+				assert.Empty(t, log.String())
+			}
+		})
 	}
 }
 
