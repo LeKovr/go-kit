@@ -34,6 +34,7 @@ type Config struct {
 	Listen string `long:"listen" default:":8080" description:"Addr and port which server listens at" env:"LISTEN"`
 
 	MaxHeaderBytes    int           `long:"maxheader" description:"MaxHeaderBytes"`
+	MaxBodyBytes      int64         `long:"max_body_bytes" env:"MAX_BODY_BYTES" description:"POST request body limit in bytes (0 disables the limit)"`
 	ReadTimeout       time.Duration `long:"rto" default:"10s" description:"HTTP read timeout"`
 	WriteTimeout      time.Duration `long:"wto" default:"60s" description:"HTTP write timeout, '0' means disable"`
 	ReadHeaderTimeout time.Duration `long:"rhto" default:"10s" description:"HTTP read header timeout"`
@@ -155,6 +156,9 @@ func (srv *Service) Run(ctx context.Context) (err error) {
 
 	if ctx.Err() != nil {
 		return nil
+	}
+	if srv.config.MaxBodyBytes < 0 {
+		return errors.New("HTTP max_body_bytes cannot be negative")
 	}
 
 	if listener == nil {

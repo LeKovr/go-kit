@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -23,6 +24,78 @@ func TestNew(t *testing.T) {
 	}
 	if srv.mux == nil {
 		t.Fatalf("mux not initialized")
+	}
+}
+
+func TestMaxBodyBytes(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, body string
+		limit              int64
+		tooLarge, unknown  bool
+	}{
+		{"disabled", "POST", "abcd", 0, false, false},
+		{"at limit", "POST", "abc", 3, false, false},
+		{"over limit", "POST", "abcd", 3, true, false},
+		{"unknown length", "POST", "abcd", 3, true, true},
+		{"other method", "PUT", "abcd", 3, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := New(Config{MaxBodyBytes: tc.limit, UseETag: true})
+			srv.ServeMux().HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				if tc.tooLarge {
+					var tooLarge *http.MaxBytesError
+					if !errors.As(err, &tooLarge) || tooLarge.Limit != tc.limit || string(body) != tc.body[:tc.limit] {
+						t.Errorf("got body %q, error %v", body, err)
+					}
+					w.WriteHeader(http.StatusRequestEntityTooLarge)
+					return
+				}
+				if err != nil || string(body) != tc.body {
+					t.Errorf("got body %q, error %v", body, err)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			})
+			req := httptest.NewRequest(tc.method, "/", strings.NewReader(tc.body))
+			if tc.unknown {
+				req.ContentLength = -1
+			}
+			w := httptest.NewRecorder()
+			srv.ServeMuxWithHandlers().ServeHTTP(w, req)
+			want := http.StatusNoContent
+			if tc.tooLarge {
+				want = http.StatusRequestEntityTooLarge
+			}
+			if w.Code != want {
+				t.Fatalf("status %d, want %d", w.Code, want)
+			}
+		})
+	}
+}
+
+func TestMaxBodyBytesBeforeUse(t *testing.T) {
+	srv := New(Config{MaxBodyBytes: 3})
+	srv.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, err := io.ReadAll(r.Body)
+			var tooLarge *http.MaxBytesError
+			if !errors.As(err, &tooLarge) {
+				t.Errorf("middleware read error = %v", err)
+			}
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+		})
+	})
+	w := httptest.NewRecorder()
+	srv.ServeMuxWithHandlers().ServeHTTP(w, httptest.NewRequest("POST", "/", strings.NewReader("abcd")))
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status %d", w.Code)
+	}
+}
+
+func TestNegativeMaxBodyBytes(t *testing.T) {
+	srv := New(Config{MaxBodyBytes: -1, Listen: "invalid"})
+	if err := srv.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "max_body_bytes") {
+		t.Fatalf("Run error = %v", err)
 	}
 }
 

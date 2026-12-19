@@ -20,7 +20,9 @@ func (srv *Service) Use(handler Handler) *Service {
 	return srv
 }
 
-// ServeMuxWithHandlers return mux joined with defined by Use handlers.
+// ServeMuxWithHandlers wraps the mux and user middleware. When MaxBodyBytes is
+// positive, reading a POST body past the limit returns *http.MaxBytesError.
+// The reader's caller decides how to report the error to the client.
 func (srv *Service) ServeMuxWithHandlers() http.Handler {
 	var mux http.Handler = srv.mux
 	for _, handler := range srv.handlers {
@@ -28,6 +30,14 @@ func (srv *Service) ServeMuxWithHandlers() http.Handler {
 	}
 	if srv.config.UseETag {
 		mux = withETag(mux, srv.config.ETagMaxBodyBytes)
+	}
+	if limit := srv.config.MaxBodyBytes; limit > 0 {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				r.Body = http.MaxBytesReader(w, r.Body, limit)
+			}
+			mux.ServeHTTP(w, r)
+		})
 	}
 	return mux
 }

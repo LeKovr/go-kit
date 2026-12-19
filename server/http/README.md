@@ -38,12 +38,28 @@ Defaults применяет `config.Open`. `Run` допускает один з�
 Так можно оставить сертификат в файле, а проверку клиентов для mTLS задать в `tlsCfg`.
 Без путей к файлам сертификат предоставляет сам `tlsCfg`.
 
+### Размер тела POST
+
+`Config.MaxBodyBytes` ограничивает чтение тела POST в `Run` и
+`ServeMuxWithHandlers()`, включая обработчики из `Use`. По умолчанию
+лимит отключён (`0`). Отрицательное значение приводит к ошибке запуска.
+При прямом вызове `ServeMux()` middleware не применяются.
+
+Лимит действует и без `Content-Length`. При чтении сверх лимита
+`r.Body` возвращает `*http.MaxBytesError`. Обработчик сам формирует
+ответ HTTP 413 в формате своего API. Чтобы обнаружить лишние данные
+после первого объекта JSON, проверьте, что следующее чтение возвращает
+`io.EOF`.
+
+### Настройки
+
 Использование пакета добавляет в сервис следующие опции:
 
 ```
 HTTP Options:
       --http.listen=              Addr and port which server listens at (default: :8080) [$HTTP_LISTEN]
       --http.maxheader=           MaxHeaderBytes
+      --http.max_body_bytes=      POST request body limit in bytes (0 disables the limit) [$HTTP_MAX_BODY_BYTES]
       --http.rto=                 HTTP read timeout (default: 10s)
       --http.wto=                 HTTP write timeout, '0' means disable (default: 60s)
       --http.rhto=                HTTP read header timeout (default: 10s)
