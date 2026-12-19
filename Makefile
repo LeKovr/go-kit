@@ -2,9 +2,9 @@
 GO ?= go
 GOVULNCHECK ?= $(GO) run golang.org/x/vuln/cmd/govulncheck@v1.5.0
 
-.PHONY: help check test race vet vuln tidy-check
+.PHONY: help check examples test race vet vuln tidy-check
 help:
-	@echo 'make check | test | race | vet | vuln | tidy-check'
+	@echo 'make check | examples | test | race | vet | vuln | tidy-check'
 
 # Use the same compiler for standalone tests as for the workspace.
 export GOWORK := $(CURDIR)/go.work
@@ -23,7 +23,15 @@ define standalone
 	done
 endef
 
-check: tidy-check test race vet vuln
+EXAMPLES := ./config/example ./example ./observability/example
+
+check: tidy-check examples test race vet vuln
+
+# Build the real entry points and exclude only main.go from coverage.
+examples:
+	$(GO) build -o /dev/null $(EXAMPLES)
+	cd example && GOWORK=off $(GO) build -o /dev/null .
+	$(GO) test -tags=test -covermode=atomic -cover $(EXAMPLES)
 
 test race: FLAGS = $(if $(filter race,$@),-race)
 test race:

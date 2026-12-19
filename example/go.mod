@@ -3,13 +3,13 @@ module example
 go 1.26.0
 
 require (
-	github.com/LeKovr/go-kit/config v0.6.1
-	github.com/LeKovr/go-kit/observability v0.0.0
-	github.com/LeKovr/go-kit/server v0.0.0
-	github.com/LeKovr/go-kit/server/grpc v0.0.0
-	github.com/LeKovr/go-kit/server/http v0.0.0
-	github.com/LeKovr/go-kit/slogger v0.15.2
-	github.com/LeKovr/go-kit/ver v0.10.1
+	github.com/LeKovr/go-kit/config v0.9.0
+	github.com/LeKovr/go-kit/observability v0.4.2
+	github.com/LeKovr/go-kit/server v0.18.1
+	github.com/LeKovr/go-kit/server/grpc v0.1.2
+	github.com/LeKovr/go-kit/server/http v0.2.1
+	github.com/LeKovr/go-kit/slogger v0.18.0
+	github.com/LeKovr/go-kit/ver v0.11.0
 	google.golang.org/grpc v1.83.2
 )
 
@@ -60,11 +60,3 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-
-replace github.com/LeKovr/go-kit/server => ../server
-
-replace github.com/LeKovr/go-kit/server/http => ../server/http
-
-replace github.com/LeKovr/go-kit/server/grpc => ../server/grpc
-
-replace github.com/LeKovr/go-kit/observability => ../observability

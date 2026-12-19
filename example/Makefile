@@ -7,17 +7,17 @@ CFG_TMPL      := Makefile.env
 # -----------------------------------------------------------------------------
 # Build config
 
-ifdef NOGIT
+SOURCES       := $(wildcard *.go)
 
-else
-SOURCES        := $(shell find . -maxdepth 4 -mindepth 1 -path ./data -prune -o -name '*.go')
-
-APP_VERSION   := $(shell git describe --tags --always)
+ifndef NOGIT
+# A sibling module's release tag does not identify this application.
+APP_VERSION   := $(shell git describe --tags --match 'example/v*' --always 2>/dev/null || echo 0.0-dev)
 # Last project tag (used in `make chlog`)
-RELEASE       := $(shell git describe --tags --abbrev=0 --always)
+RELEASE        = $(shell git describe --tags --abbrev=0 --always)
 # Repository address (compiled into main.repo)
 REPO          := $(shell git config --get remote.origin.url)
 endif
+APP_VERSION   ?= 0.0-dev
 
 GO             := go
 GOLANG_IMAGE   := registry.gitflic.ru/company/dcape/golang-alpine
@@ -50,7 +50,7 @@ build: $(PRG_DEST) config.md
 # Use: make build PRG_DEST=app-static
 %-static: CGO_ENABLED=0
 
-$(PRG_DEST): $(SOURCES) go.mod
+$(PRG_DEST): $(SOURCES) go.mod go.sum
 	@GOOS=$${TARGETOS} GOARCH=$${TARGETARCH} CGO_ENABLED=$(CGO_ENABLED) \
 	  $(GO) build -v -o $@ -ldflags \
 	 "$${LDFLAGS} -X main.version=$(APP_VERSION) -X main.repo=$(REPO)" \
@@ -65,5 +65,5 @@ chlog:
 
 ## generate CLI options report
 config.md: $(PRG_DEST)
-	@./$(PRG_DEST) --config_gen=md > $@ 2>/dev/null || true
+	@./$(PRG_DEST) --config_gen=md > $@
 

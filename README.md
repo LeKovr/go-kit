@@ -38,9 +38,11 @@ Set of usefull golang packages
 |---|---|---|
 | [config/example](config/example) | минимальный вызов `config.Open`, генерация дефиниций | `go run .` из каталога |
 | [example](example) | HTTP+gRPC сервис, health, Makefile-сборка | `go run . --root=.`; см. [example/README.md](example/README.md) |
-| [observability/example](observability/example) | связка HTTP→gRPC→NATS→pgx, OTel Collector → OpenObserve, 5 режимов | `make up` / `make requests`; см. [observability/example/README.md](observability/example/README.md) |
+| [observability/example](observability/example) | связка HTTP→gRPC→NATS→pgx, OTel Collector → OpenObserve, 4 режима | `make up` / `make requests`; см. [observability/example/README.md](observability/example/README.md) |
 
-Запуск и проверка (общие для всех трёх): `go run`, `curl /health`, `grpc_health_probe`, OTel-флаги — описаны в [example/README.md](example/README.md).
+Для проверки опубликованных версий библиотек выполните `GOWORK=off go test ./...`
+из каталога [example](example/README.md). Для разработки в этом репозитории
+команда `go test ./example/...` из корня использует локальные модули.
 
 ## Проверка проекта
 
@@ -51,6 +53,7 @@ Set of usefull golang packages
 
 | Команда | Проверка |
 |---|---|
+| `make examples` | Сборка трёх примеров без тегов и проверка покрытия с `-tags=test` |
 | `make test` | Тесты всех модулей |
 | `make race` | Тесты с детектором гонок. Нужны CGO и компилятор C |
 | `make vet` | Статический анализ Go |
