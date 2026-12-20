@@ -3,11 +3,11 @@ module example
 go 1.26.0
 
 require (
-	github.com/LeKovr/go-kit/config v0.9.0
+	github.com/LeKovr/go-kit/config v0.9.1
 	github.com/LeKovr/go-kit/observability v0.4.2
 	github.com/LeKovr/go-kit/server v0.18.1
 	github.com/LeKovr/go-kit/server/grpc v0.1.2
-	github.com/LeKovr/go-kit/server/http v0.2.1
+	github.com/LeKovr/go-kit/server/http v0.3.0
 	github.com/LeKovr/go-kit/slogger v0.18.0
 	github.com/LeKovr/go-kit/ver v0.11.0
 	google.golang.org/grpc v1.83.2

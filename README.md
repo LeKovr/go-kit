@@ -25,7 +25,7 @@ Set of usefull golang packages
 |---|---|---|
 | [config](config/) | конфиг из env/flags/файла, `config.Open`, генератор дефиниций | [![config][grc1]][grc2] |
 | [server](server/) | координация воркеров, единый `Run`, graceful shutdown | [![server][grb1]][grb2] |
-| [server/http](server/http/) | HTTP-сервер: TLS, access log, ETag, version response, drain | [![server/http][grh1]][grh2] |
+| [server/http](server/http/) | HTTP-сервер с TLS, журналом запросов, лимитом тела POST, ETag, выдачей версии и завершением активных запросов | [![server/http][grh1]][grh2] |
 | [server/grpc](server/grpc/) | gRPC-сервер: Serve/Shutdown, drain RPC | [![server/grpc][grr1]][grr2] |
 | [slogger](slogger/) | slog-совместимый логгер: файл/stdout, формат, `NewContext`/`FromContext`, scope | [![slogger][grd1]][grd2] |
 | [observability](observability/) | OTel-телеметрия: middleware, HTTP/gRPC/NATS/pgx-хендлеры | [![observability][grf1]][grf2] |

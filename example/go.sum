@@ -1,13 +1,13 @@
-github.com/LeKovr/go-kit/config v0.9.0 h1:ieKbCJmZ8DyX+VB90EqblRuWl8QL4D0kCKgD28tszcY=
-github.com/LeKovr/go-kit/config v0.9.0/go.mod h1:EZ/Z2EdlamKkbogNjvBZXla5iRR7eDEB4jIvssu4Bt0=
+github.com/LeKovr/go-kit/config v0.9.1 h1:URJeN8fano1hp69rJHlZNVBrA5sbfl74fiMKTeXjQjo=
+github.com/LeKovr/go-kit/config v0.9.1/go.mod h1:EZ/Z2EdlamKkbogNjvBZXla5iRR7eDEB4jIvssu4Bt0=
 github.com/LeKovr/go-kit/observability v0.4.2 h1:DYHqLlhqUkAkts7ecSoQVjNKdSR4cVLXQD8mJw54Vu8=
 github.com/LeKovr/go-kit/observability v0.4.2/go.mod h1:hFK7oKDe4pef/qa/Fl4hK4B1+AaJdOOGCaFPcRBD5cM=
 github.com/LeKovr/go-kit/server v0.18.1 h1:sdtkJs/vooNmYcfGvgmS1J4RD8RJhmdAPoWr7hqFvVg=
 github.com/LeKovr/go-kit/server v0.18.1/go.mod h1:OnlGCy2PvKFIO8oPYw/vxOlh8HKoVcXjR4cv3eaVQ10=
 github.com/LeKovr/go-kit/server/grpc v0.1.2 h1:Hgi53jryg3Taub0pVtFJ+Zx98DN+6GCCa6n12nOCDXg=
 github.com/LeKovr/go-kit/server/grpc v0.1.2/go.mod h1:Fgdh4u9iJEEqzPuXelmE/OakwUKXLXaXWtfHopk8q84=
-github.com/LeKovr/go-kit/server/http v0.2.1 h1:LX/chbBWsdVbolfKqz32oc55X+KkRMPJzJkRzVILh/s=
-github.com/LeKovr/go-kit/server/http v0.2.1/go.mod h1:OU8ZGiuwAyQsjs15TZ+czUl78O78f5nRlzt4ny/AidU=
+github.com/LeKovr/go-kit/server/http v0.3.0 h1:pRx9AV8b1zpIPZrAnIfJF/3n1mMAghWiEwGocnFAC54=
+github.com/LeKovr/go-kit/server/http v0.3.0/go.mod h1:OU8ZGiuwAyQsjs15TZ+czUl78O78f5nRlzt4ny/AidU=
 github.com/LeKovr/go-kit/slogger v0.18.0 h1:A7h68IAqkOi6I+OfhnHQ8ipu19IAVOYafy2QXobQtGk=
 github.com/LeKovr/go-kit/slogger v0.18.0/go.mod h1:3MBn4qV/JQoqR1jjM/L/4ZE12Zl/3jELhprUGH9Znu4=
 github.com/LeKovr/go-kit/ver v0.11.0 h1:fNu2Yjc5ymYInNe1jusQlihQdDz7atESdYHfpem39oI=

@@ -23,6 +23,7 @@
 |------|-----|------|---------|-------------|
 | http.listen          | HTTP_LISTEN          | string | `:8080` | Addr and port which server listens at |
 | http.maxheader       | -                    | int |  | MaxHeaderBytes |
+| http.max_body_bytes  | HTTP_MAX_BODY_BYTES  | int64 |  | POST request body limit in bytes (0 disables the limit) |
 | http.rto             | -                    | time.Duration | `10s` | HTTP read timeout |
 | http.wto             | -                    | time.Duration | `60s` | HTTP write timeout, '0' means disable |
 | http.rhto            | -                    | time.Duration | `10s` | HTTP read header timeout |
