@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -163,6 +164,58 @@ func TestFetchDefsRecursiveAndRepeatedGroups(t *testing.T) {
 		item := group.Group.Items[0].Item
 		require.Equal(t, []string{`a"b`, "x"}, item.Options)
 		require.Equal(t, `a"b`, item.Default)
+	}
+}
+
+func TestMakeNumericOptions(t *testing.T) {
+	type count uint16
+	type options struct {
+		Limit   int64         `long:"limit" env:"LIMIT"`
+		Count   count         `long:"count" env:"COUNT"`
+		Ratio   *float64      `long:"ratio" env:"RATIO"`
+		Timeout time.Duration `long:"timeout" env:"TIMEOUT"`
+		Mode    int           `long:"mode" env:"MODE" choice:"1" choice:"2"`
+		Zero    int           `long:"zero" env:"ZERO" default:"0"`
+		Port    uint          `long:"port" env:"PORT" default:"8080"`
+		Label   string        `long:"label" env:"LABEL"`
+		Debug   bool          `long:"debug" env:"DEBUG"`
+	}
+	mk := captureStdout(t, func() { PrintConfig(options{}, "mk") })
+	for _, name := range []string{"LIMIT", "COUNT", "RATIO", "TIMEOUT", "MODE"} {
+		assert.Regexp(t, "(?m)^# "+name+` +\?=$`, mk)
+	}
+	assert.Regexp(t, `(?m)^ZERO +\?= 0$`, mk)
+	assert.Regexp(t, `(?m)^PORT +\?= 8080$`, mk)
+	assert.Regexp(t, `(?m)^LABEL +\?=$`, mk)
+	assert.Regexp(t, `(?m)^DEBUG +\?= false$`, mk)
+}
+
+func TestMakeNumericEnv(t *testing.T) {
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("make is not installed")
+	}
+	type httpOptions struct {
+		MaxBodyBytes int64 `long:"max_body_bytes" env:"MAX_BODY_BYTES"`
+	}
+	var cfg struct {
+		HTTP httpOptions `group:"HTTP" namespace:"http" env-namespace:"HTTP"`
+	}
+	cfg.HTTP.MaxBodyBytes = 1 << 20
+	mk := captureStdout(t, func() { PrintConfig(cfg, "mk") })
+	for _, tc := range []struct{ env, want string }{
+		{"", "unset"},
+		{"HTTP_MAX_BODY_BYTES=0", "0"},
+		{"HTTP_MAX_BODY_BYTES=2048", "2048"},
+	} {
+		cmd := exec.CommandContext(t.Context(), "make", "-s", "-f", "-", "check")
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+		if tc.env != "" {
+			cmd.Env = append(cmd.Env, tc.env)
+		}
+		cmd.Stdin = strings.NewReader(mk + "\nexport\ncheck: ; @echo \"$${HTTP_MAX_BODY_BYTES-unset}\"\n")
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+		require.Equal(t, tc.want+"\n", string(out))
 	}
 }
 

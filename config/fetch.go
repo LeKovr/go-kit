@@ -26,6 +26,7 @@ type ItemDef struct {
 	// Repeated defaults retain their order. Default remains the first value.
 	Defaults []string `json:"defaults,omitempty"`
 	EnvDelim string   `json:"env_delim,omitempty"`
+	numeric  bool
 }
 
 // Def - атрибуты группы/параметра конфигурации.
@@ -127,6 +128,9 @@ func PrintConfigM(defs []Def, onlyEnv bool, namePrefix, envPrefix, title string)
 			value := ""
 			if d != "" {
 				value = " " + makeValue(d)
+			} else if def.Item.numeric {
+				// Exporting an empty number makes go-flags fail during parsing.
+				e = "# " + e
 			}
 			fmt.Printf(LineFormatMk, singleLine(def.Description), singleLine(typ), d, e, value)
 			continue
@@ -246,6 +250,8 @@ func fetchDefs(t reflect.Type, path map[reflect.Type]bool) []Def {
 			continue
 		default:
 			def.Item.Type = ft.String()
+			// Use the underlying kind for named numbers, including time.Duration.
+			def.Item.numeric = ft.Kind() >= reflect.Int && ft.Kind() <= reflect.Float64
 		}
 		defs = append(defs, *def)
 	}
